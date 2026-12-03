@@ -1,0 +1,36 @@
+version: 1
+name: rule_engine_v1
+scan:
+  timeframes: ["4h", "1h"]
+  kline_limit: 220
+  min_bars: 80
+universe:
+  max_symbols_per_pass: 48
+  min_quote_vol_24h_usdt: 2_000_000
+rules_enabled:
+  - vwap_long
+  - vwap_short
+  - trend_stack
+  - trend_pullback
+params:
+  vwap_long:
+    min_bars_below_vwap: 3
+    lookback_below: 12
+    vol_median_bars: 20
+    min_adx: 12.0
+  vwap_short:
+    vol_median_bars: 20
+    min_adx: 12.0
+  trend_stack:
+    ema_fast: 12
+    ema_mid: 26
+    ema_slow: 50
+    min_adx: 22.0
+    donchian: 20
+  trend_pullback:
+    ema_fast: 12
+    ema_mid: 26
+    ema_slow: 50
+    ema_pullback: 21
+    min_adx: 20.0
+    max_pullback_atr: 1.5

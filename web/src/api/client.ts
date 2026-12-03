@@ -136,4 +136,11 @@ export const api = {
     getJson<{ count: number; rows: LevierGainerRow[] }>(`/levier/gainers?limit=${limit}`),
   levierOnce: (notify = false) =>
     sendJson<{ ok: boolean; leaders?: number }>(`/levier/once?notify=${notify}`, 'POST'),
+  rulesCatalog: () =>
+    getJson<{ rules: import('../types').RuleCatalogEntry[]; tema_independent: boolean }>('/rules/catalog'),
+  rulesScreener: (timeframe = '4h', ruleId?: string, limit = 48) => {
+    const q = new URLSearchParams({ timeframe, limit: String(limit) })
+    if (ruleId) q.set('rule_id', ruleId)
+    return getJson<import('../types').RuleScreenerResponse>(`/rules/screener?${q}`)
+  },
 }

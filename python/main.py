@@ -20,6 +20,8 @@ Endpoints:
   POST /longvol/once          admin: force one long-vol pass (alerts if enabled)
   GET  /levier/leaderboard    30m tape leaderboard (#LevierScan-style)
   POST /levier/once           admin: force one LeveriScan pass
+  GET  /rules/catalog         rule catalogue (tickdeck-style copy)
+  GET  /rules/screener        multi-rule screener on universe (not TEMA)
   GET  /agents/briefing       six specialist agents in parallel (read-only)
   GET  /agents/desk           DAG analog: start→data→strategy→risk→portfolio
   GET  /agents/checklist/{id} native Smart Checklist for one stored signal
@@ -98,6 +100,7 @@ class AppState:
         self.dispatcher: SignalDispatcher | None = None
         self.scheduler: ScannerScheduler | None = None
         self.client = None
+        self.rule_engine_cfg = None
         self.paper: PaperBook | None = None
         self.start_time: float = 0.0
 
@@ -199,6 +202,19 @@ async def lifespan(app: FastAPI):
         except Exception:
             logger.exception("LevierScan config failed; disabled")
             levier_cfg = None
+
+    rule_engine_cfg = None
+    if s.rule_engine_enabled:
+        try:
+            from rule_engine.config import load_rule_engine_config
+
+            rp = Path(__file__).resolve().parent / s.rule_engine_config_path
+            rule_engine_cfg = load_rule_engine_config(rp)
+            logger.info("Rule engine enabled (config=%s)", rp.name)
+        except Exception:
+            logger.exception("Rule engine config failed; /rules/screener disabled")
+            rule_engine_cfg = None
+    state.rule_engine_cfg = rule_engine_cfg
 
     long_vol_cfg = None
     if s.long_vol_enabled:
@@ -618,6 +634,56 @@ async def levier_once(notify: bool | None = None) -> dict[str, Any]:
         state.scheduler.levier_notify = prev
     board = (state.scheduler.last_levier or {}).get("leaderboard") or []
     return {"ok": True, "leaders": len(board), "alerts": state.scheduler.stats.get("levier_alerts")}
+
+
+@app.get("/rules/catalog")
+async def rules_catalog() -> dict[str, Any]:
+    """Tickdeck-style catalogue for pluggable rules (not TEMA)."""
+    from rule_engine.engine import catalog_payload
+
+    return {
+        "places_orders": False,
+        "tema_independent": True,
+        "rules": catalog_payload(),
+    }
+
+
+@app.get("/rules/screener")
+async def rules_screener(
+    timeframe: str = "4h",
+    rule_id: str | None = None,
+    limit: int = 48,
+) -> dict[str, Any]:
+    """Run rule engine across the scanner universe on closed bars."""
+    if state.client is None or state.scheduler is None:
+        raise HTTPException(503, "scanner_not_ready")
+    if state.rule_engine_cfg is None:
+        raise HTTPException(503, "rule_engine_disabled")
+    tf = (timeframe or "4h").strip().lower()
+    if tf not in state.rule_engine_cfg.scan.timeframes:
+        raise HTTPException(
+            400,
+            f"timeframe must be one of {state.rule_engine_cfg.scan.timeframes}",
+        )
+    cfg = state.rule_engine_cfg.model_copy(deep=True)
+    if rule_id:
+        rid = rule_id.strip().lower()
+        if rid not in cfg.rules_enabled:
+            raise HTTPException(400, f"rule_id not enabled: {rid}")
+        cfg.rules_enabled = [rid]
+    from rule_engine.live_scan import build_rule_screener
+
+    symbols = await state.scheduler.universe.get()
+    if not symbols and state.settings:
+        symbols = list(state.settings.symbols_static or [])
+    cap = max(1, min(int(limit), cfg.universe.max_symbols_per_pass))
+    return await build_rule_screener(
+        state.client,
+        symbols,
+        timeframe=tf,
+        cfg=cfg,
+        max_symbols=cap,
+    )
 
 
 @app.get("/agents/briefing")

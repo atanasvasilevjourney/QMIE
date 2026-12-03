@@ -21,6 +21,8 @@
     { "source": "/agents/:path*", "destination": "https://qmie.onrender.com/agents/:path*" },
     { "source": "/flow", "destination": "https://qmie.onrender.com/flow" },
     { "source": "/flow/:path*", "destination": "https://qmie.onrender.com/flow/:path*" },
+    { "source": "/rules", "destination": "https://qmie.onrender.com/rules" },
+    { "source": "/rules/:path*", "destination": "https://qmie.onrender.com/rules/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

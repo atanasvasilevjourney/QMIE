@@ -161,6 +161,10 @@ class Settings(BaseSettings):
     levier_config_path: str = "configs/levier_scan_v1.yaml"
     levier_kline_limit: int = 120
 
+    # ─── Rule engine (multi-strategy; TEMA-independent) ────────────────
+    rule_engine_enabled: bool = True
+    rule_engine_config_path: str = "configs/rule_engine_v1.yaml"
+
     # ─── OpenAI analysis overlay (optional; never scores, never orders) ─
     openai_api_key: Optional[str] = None
     openai_model: str = "gpt-4.1-mini"

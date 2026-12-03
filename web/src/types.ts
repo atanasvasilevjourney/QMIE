@@ -254,11 +254,46 @@ export type FlowScreener = {
   rows: FlowRow[]
 }
 
+export type RuleScreenerRow = {
+  rule_id: string
+  symbol: string
+  timeframe: string
+  side: 'BUY' | 'SELL'
+  stage: string
+  bar_close_ts: number
+  signal_price: number
+  stop_loss?: number | null
+  take_profit?: number | null
+  features?: Record<string, unknown>
+  places_orders?: boolean
+}
+
+export type RuleScreenerResponse = {
+  places_orders: boolean
+  timeframe: string
+  data_source?: string
+  symbols_scanned?: number
+  symbols_requested?: number
+  hit_count: number
+  rows: RuleScreenerRow[]
+}
+
+export type RuleCatalogEntry = {
+  rule_id: string
+  name: string
+  timeframes: string[]
+  what: string
+  why: string
+  when: string
+  exit: string
+}
+
 export type DeskTab =
   | 'orbit'
   | 'today'
   | 'ops'
   | 'screens'
+  | 'rules'
   | 'flow'
   | 'charts'
   | 'book'
