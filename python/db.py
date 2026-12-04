@@ -95,6 +95,24 @@ CREATE TABLE IF NOT EXISTS levier_snapshots (
 );
 CREATE INDEX IF NOT EXISTS ix_levier_snapshots_time ON levier_snapshots(captured_at DESC);
 
+CREATE TABLE IF NOT EXISTS rule_fires (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    fired_at         TEXT NOT NULL,
+    idempotency_key  TEXT NOT NULL UNIQUE,
+    rule_id          TEXT NOT NULL,
+    symbol           TEXT NOT NULL,
+    side             TEXT NOT NULL,
+    timeframe        TEXT NOT NULL,
+    bar_close_ts     INTEGER NOT NULL,
+    signal_price     REAL,
+    stop_loss        REAL,
+    take_profit      REAL,
+    stage            TEXT,
+    raw              TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_rule_fires_time ON rule_fires(fired_at DESC);
+CREATE INDEX IF NOT EXISTS ix_rule_fires_rule ON rule_fires(rule_id, fired_at DESC);
+
 CREATE TABLE IF NOT EXISTS levier_gainer_stats (
     symbol          TEXT NOT NULL,
     gainer_day      TEXT NOT NULL,
@@ -204,7 +222,63 @@ class Database:
                 rows = await cur.fetchall()
                 return [dict(r) for r in rows]
 
-    # ─── LeveriScan persistence ───────────────────────────────────────────
+    # ─── Rule engine ledger ───────────────────────────────────────────────
+    async def insert_rule_fire(
+        self,
+        *,
+        idempotency_key: str,
+        rule_id: str,
+        symbol: str,
+        side: str,
+        timeframe: str,
+        bar_close_ts: int,
+        signal_price: float | None,
+        stop_loss: float | None,
+        take_profit: float | None,
+        stage: str | None,
+        raw: str,
+    ) -> tuple[int, bool]:
+        """Returns (id, inserted). inserted False if duplicate key."""
+        now = _now()
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                """
+                INSERT OR IGNORE INTO rule_fires
+                (fired_at, idempotency_key, rule_id, symbol, side, timeframe,
+                 bar_close_ts, signal_price, stop_loss, take_profit, stage, raw)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    now, idempotency_key, rule_id, symbol, side, timeframe,
+                    bar_close_ts, signal_price, stop_loss, take_profit, stage, raw,
+                ),
+            )
+            await db.commit()
+            if cur.rowcount and cur.lastrowid:
+                return int(cur.lastrowid), True
+            return 0, False
+
+    async def count_rule_fires(self, rule_id: str) -> int:
+        async with aiosqlite.connect(self.path) as db:
+            async with db.execute(
+                "SELECT COUNT(*) FROM rule_fires WHERE rule_id = ?", (rule_id,),
+            ) as cur:
+                row = await cur.fetchone()
+                return int(row[0]) if row else 0
+
+    async def recent_rule_fires(self, limit: int = 80) -> list[dict[str, Any]]:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                """
+                SELECT * FROM rule_fires
+                ORDER BY id DESC LIMIT ?
+                """,
+                (limit,),
+            ) as cur:
+                return [dict(r) for r in await cur.fetchall()]
+
+    # ─── LeveriScan persistence ───────────────────────────────────────────────
     async def insert_levier_snapshot(self, payload_json: str) -> int:
         now = _now()
         async with aiosqlite.connect(self.path) as db:

@@ -254,11 +254,117 @@ export type FlowScreener = {
   rows: FlowRow[]
 }
 
+export type FlowLiqBand = {
+  price_mid: number
+  long_liq_usd?: number
+  short_liq_usd?: number
+  count?: number
+  leverage_assumed?: number
+  source?: string
+}
+
+export type FlowOrderflowPayload = {
+  places_orders: boolean
+  symbol: string
+  timeframe?: string
+  data_source?: string
+  delta_source?: string
+  mark_price?: number | null
+  open_interest?: number | null
+  oi_change_pct?: number | null
+  bar_delta?: number | null
+  cvd_slope?: number | null
+  funding_rate?: number | null
+  series: { t: number; close: number; delta: number; cvd: number }[]
+  liquidation_map: {
+    bands: FlowLiqBand[]
+    realized_event_count?: number
+    realized_notional_usd?: number
+    source?: string
+    disclaimer?: string
+  }
+}
+
+export type RuleScreenerRow = {
+  rule_id: string
+  symbol: string
+  timeframe: string
+  side: 'BUY' | 'SELL'
+  stage: string
+  bar_close_ts: number
+  signal_price: number
+  stop_loss?: number | null
+  take_profit?: number | null
+  features?: Record<string, unknown>
+  places_orders?: boolean
+}
+
+export type RuleScreenerResponse = {
+  places_orders: boolean
+  timeframe: string
+  data_source?: string
+  symbols_scanned?: number
+  symbols_requested?: number
+  hit_count: number
+  rows: RuleScreenerRow[]
+}
+
+export type RuleFeedRow = {
+  id?: number
+  fired_at?: string
+  rule_id: string
+  symbol: string
+  side: string
+  timeframe: string
+  signal_price?: number
+  stop_loss?: number | null
+  take_profit?: number | null
+  rule_status?: 'NEW' | 'TRIAL' | 'GRADUATED'
+}
+
+export type RuleFeedResponse = {
+  places_orders: boolean
+  count: number
+  rows: RuleFeedRow[]
+  note?: string
+}
+
+export type RuleScanProfile = {
+  places_orders: boolean
+  name: string
+  timeframes: string[]
+  rules_enabled: string[]
+  max_symbols_per_pass: number
+  live_scan: boolean
+  notify: boolean
+}
+
+export type RuleChartBar = { t: number; o: number; h: number; l: number; c: number }
+export type RuleChartPayload = {
+  bars: RuleChartBar[]
+  ema20: { t: number; v: number }[]
+  ema50: { t: number; v: number }[]
+  levels: Record<string, number>
+  symbol: string
+  timeframe: string
+}
+
+export type RuleCatalogEntry = {
+  rule_id: string
+  name: string
+  timeframes: string[]
+  what: string
+  why: string
+  when: string
+  exit: string
+}
+
 export type DeskTab =
   | 'orbit'
   | 'today'
   | 'ops'
   | 'screens'
+  | 'rules'
   | 'flow'
   | 'charts'
   | 'book'
