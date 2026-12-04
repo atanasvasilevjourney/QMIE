@@ -12,6 +12,17 @@ or change Pine `W_*`.
 | `vwap_short` | VWAP rejection wick | 4h, 1h |
 | `trend_stack` | EMA 12/26/50 + Donchian break | 4h, 1h |
 | `trend_pullback` | Trend + shallow pullback resume | 4h, 1h |
+| `ema5_trend_pullback` | 5m continuation; **1h** EMA200 + HH/HL bias | 5m only |
+
+### `ema5_trend_pullback` (your spec)
+
+- **HTF:** 1h close above/below EMA200 + structure (HH/HL or LH/LL).
+- **5m:** EMA 20/50 separated and sloping; impulse + quiet pullback in the braid;
+  RSI 40–52 (long) / 48–60 (short); trigger = engulfing, hammer/star, or strong close vs EMA20.
+- **Universe:** defaults to `BTCUSDT`, `ETHUSDT`, `SOLUSDT` in YAML (tight spreads).
+- **Risk:** SL below/above pullback swing or 50 EMA; **2R** TP on the signal row (fees not modeled — use journal for paper).
+
+Screener: `GET /rules/screener?timeframe=5m&rule_id=ema5_trend_pullback`
 
 Config: `python/configs/rule_engine_v1.yaml`  
 VWAP anchor: **UTC calendar day** (see `rule_engine/features.py`).

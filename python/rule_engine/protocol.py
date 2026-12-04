@@ -14,6 +14,7 @@ class RuleStrategy(ABC):
     rule_id: str
     name: str
     timeframes: tuple[str, ...]
+    htf_timeframe: str | None = None
 
     @abstractmethod
     def catalog(self) -> dict[str, str]:
@@ -28,5 +29,6 @@ class RuleStrategy(ABC):
         timeframe: str,
         params: dict[str, Any],
         min_bars: int,
+        htf_df: pd.DataFrame | None = None,
     ) -> RuleSignal | None:
         """Evaluate the last closed bar only."""

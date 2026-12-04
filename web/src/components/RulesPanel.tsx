@@ -56,6 +56,7 @@ export function RulesPanel({ onChart }: Props) {
             >
               <option value="4h">4h</option>
               <option value="1h">1h</option>
+              <option value="5m">5m</option>
             </select>
             <select
               className="rounded border border-border bg-surface px-2 py-1"

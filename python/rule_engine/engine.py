@@ -18,6 +18,7 @@ def evaluate_symbol(
     symbol: str,
     timeframe: str,
     cfg: RuleEngineConfig,
+    htf_df: pd.DataFrame | None = None,
 ) -> list[RuleSignal]:
     """Run all enabled rules for one symbol on one closed-bar frame."""
     if df is None or len(df) < cfg.scan.min_bars:
@@ -33,6 +34,7 @@ def evaluate_symbol(
                 timeframe=timeframe,
                 params=params,
                 min_bars=cfg.scan.min_bars,
+                htf_df=htf_df,
             )
             if sig is not None:
                 hits.append(sig)
@@ -46,11 +48,19 @@ def scan_panels(
     *,
     timeframe: str,
     cfg: RuleEngineConfig,
+    htf_panels: dict[str, pd.DataFrame] | None = None,
 ) -> dict[str, Any]:
     """Scan many symbols (already-fetched klines)."""
     rows: list[dict[str, Any]] = []
+    htf_panels = htf_panels or {}
     for sym, df in panels.items():
-        for sig in evaluate_symbol(df, symbol=sym, timeframe=timeframe, cfg=cfg):
+        for sig in evaluate_symbol(
+            df,
+            symbol=sym,
+            timeframe=timeframe,
+            cfg=cfg,
+            htf_df=htf_panels.get(sym),
+        ):
             rows.append(sig.as_row())
     rows.sort(key=lambda r: (r["rule_id"], r["symbol"]))
     return {

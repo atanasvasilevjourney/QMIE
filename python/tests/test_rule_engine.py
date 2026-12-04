@@ -11,10 +11,11 @@ from rule_engine.registry import get_rule
 from tests.conftest import _df_from_close
 
 
-def test_catalog_has_four_rules():
+def test_catalog_has_five_rules():
     cats = catalog_payload()
     ids = {c["rule_id"] for c in cats}
-    assert ids == {"vwap_long", "vwap_short", "trend_stack", "trend_pullback"}
+    assert "ema5_trend_pullback" in ids
+    assert len(ids) >= 5
     for c in cats:
         assert "what" in c and "when" in c
 

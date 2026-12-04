@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from rule_engine.protocol import RuleStrategy
+from rule_engine.rules.ema5_trend_pullback import Ema5TrendPullbackRule
 from rule_engine.rules.trend_pullback import TrendPullbackRule
 from rule_engine.rules.trend_stack import TrendStackRule
 from rule_engine.rules.vwap_long import VwapLongRule
@@ -19,6 +20,7 @@ RULE_CATALOG: tuple[RuleStrategy, ...] = (
     _register(VwapShortRule()),
     _register(TrendStackRule()),
     _register(TrendPullbackRule()),
+    _register(Ema5TrendPullbackRule()),
 )
 
 

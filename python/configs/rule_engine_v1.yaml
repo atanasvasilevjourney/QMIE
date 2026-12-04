@@ -1,7 +1,7 @@
 version: 1
 name: rule_engine_v1
 scan:
-  timeframes: ["4h", "1h"]
+  timeframes: ["4h", "1h", "5m"]
   kline_limit: 220
   min_bars: 80
 universe:
@@ -12,6 +12,7 @@ rules_enabled:
   - vwap_short
   - trend_stack
   - trend_pullback
+  - ema5_trend_pullback
 params:
   vwap_long:
     min_bars_below_vwap: 3
@@ -34,3 +35,20 @@ params:
     ema_pullback: 21
     min_adx: 20.0
     max_pullback_atr: 1.5
+  ema5_trend_pullback:
+    htf: "1h"
+    ema_fast: 20
+    ema_slow: 50
+    ema_htf: 200
+    min_bars: 120
+    rsi_low: 40
+    rsi_high: 52
+    rsi_short_low: 48
+    rsi_short_high: 60
+    ema_sep_pct: 0.0003
+    impulse_vol_mult: 1.2
+    pullback_vol_ratio: 0.7
+    allowed_symbols:
+      - BTCUSDT
+      - ETHUSDT
+      - SOLUSDT

@@ -37,6 +37,7 @@ class VwapLongRule(RuleStrategy):
         timeframe: str,
         params: dict[str, Any],
         min_bars: int,
+        htf_df: pd.DataFrame | None = None,
     ) -> RuleSignal | None:
         if len(df) < min_bars:
             return None
