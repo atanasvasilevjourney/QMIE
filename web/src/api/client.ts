@@ -15,6 +15,7 @@ import type {
   ChartPrice,
   ScreenBook,
   FlowScreener,
+  FlowOrderflowPayload,
   LevierGainerRow,
   LevierLeaderboardResponse,
 } from '../types'
@@ -130,6 +131,10 @@ export const api = {
   flowScreener: (timeframe = '4h', limit = 18, view = 'combo') =>
     getJson<FlowScreener>(
       `/flow/screener?timeframe=${encodeURIComponent(timeframe)}&limit=${limit}&view=${encodeURIComponent(view)}`,
+    ),
+  flowOrderflow: (symbol: string, timeframe = '4h', limit = 48) =>
+    getJson<FlowOrderflowPayload>(
+      `/flow/orderflow/${encodeURIComponent(symbol)}?timeframe=${encodeURIComponent(timeframe)}&limit=${limit}`,
     ),
   levierLeaderboard: () => getJson<LevierLeaderboardResponse>('/levier/leaderboard'),
   levierGainers: (limit = 50) =>

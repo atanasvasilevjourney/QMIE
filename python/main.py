@@ -76,6 +76,7 @@ from paper import PaperBook
 from guide import trading_guide
 from screens import VIEWS, build_screens
 from scanner.flow_metrics import VIEWS as FLOW_VIEWS, build_flow_screener, flow_row_for_symbol
+from scanner.flow_orderflow import build_orderflow_payload
 from charts import ALLOWED_CHART_TFS, align_trades, bars_payload, equity_payload, trades_payload
 
 
@@ -519,6 +520,18 @@ async def get_flow_screener(
     return await build_flow_screener(
         state.client, symbols, timeframe=tf, view=v, max_symbols=cap,
     )
+
+
+@app.get("/flow/orderflow/{symbol}")
+async def get_flow_orderflow(symbol: str, timeframe: str = "4h", limit: int = 48) -> dict[str, Any]:
+    """Bar delta, CVD series, OI context, liquidation price bands (realized or model)."""
+    if state.client is None:
+        raise HTTPException(503, "scanner_not_ready")
+    tf = (timeframe or "4h").strip().lower()
+    if tf not in ("1h", "4h"):
+        raise HTTPException(400, "timeframe must be 1h or 4h")
+    cap = max(12, min(int(limit), 120))
+    return await build_orderflow_payload(state.client, symbol, timeframe=tf, limit=cap)
 
 
 @app.get("/flow/ideas/{symbol}")

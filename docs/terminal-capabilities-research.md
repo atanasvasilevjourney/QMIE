@@ -23,7 +23,7 @@ The **20% gap** vs Bloomberg-style mocks is mostly: **order book / L2**, **sub-m
 |------|--------|------------|--------|-----------|
 | **TEMA swing** | `compute_signal` + Pine | 1h/4h | A/A+ alerts | OPS, Screens, Charts |
 | **Rule terminal** | `rule_engine/*` | 5m/1h/4h | Rule hits + ledger | Terminal tab |
-| **Flow / Spaceman** | `flow_metrics` | 1h/4h | OI, CVD, VA, funding | Flow tab |
+| **Flow / Spaceman** | `flow_metrics` + `flow_orderflow` | 1h/4h | OI, bar-Δ, CVD, VA, funding, **liq bands** | Flow tab |
 | **Levier tape** | `levier/` | 30m | VWAP dist leaderboard | OPS (Levier panel) |
 | **Long-vol** | `long_vol/` | 15m | Donchian compression | API `/longvol` (partial) |
 | **Radar spot** | `radar/` | 1d | RGG + coils | OPS / Today |
@@ -102,6 +102,8 @@ All share: **universe**, REST clients, journal, paper (`source=paper`), optional
 | Chart + indicators | RSI/MACD/BB | EMA20/50 | ✓ | Server overlays per rule; optional RSI pane |
 | Drawing tools | ✓ | ✗ | Maybe | Defer or TV deep link — high UI cost |
 | Order book / depth | ✓ | ✗ | Later | OKX/Binance depth REST or HL L2 — not for rule **scoring** |
+| **Liquidation heatmap** | ✓ | Partial | ✓ v1 | `GET /flow/orderflow/{symbol}` — Binance force orders + model bands; see `docs/orderflow-liquidation-maps.md` |
+| **OI / Delta / CVD maps** | ✓ | Partial | ✓ | Screener + CVD series API; footprint/L2 heatmap phase OF-6 |
 | WebSocket tick stream | ✓ | ✗ | Later | Ingest worker; **do not** fuse into TEMA score |
 | LLM confidence 90% | ✓ | Template Take only | **Avoid** for rules | Use graduation + backtest WR |
 | Paper P&L dashboard | ✓ | Paper + journal | ✓ | Tag `RULE-*` paper rows; Terminal P&L strip |

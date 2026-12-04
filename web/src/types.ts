@@ -254,6 +254,37 @@ export type FlowScreener = {
   rows: FlowRow[]
 }
 
+export type FlowLiqBand = {
+  price_mid: number
+  long_liq_usd?: number
+  short_liq_usd?: number
+  count?: number
+  leverage_assumed?: number
+  source?: string
+}
+
+export type FlowOrderflowPayload = {
+  places_orders: boolean
+  symbol: string
+  timeframe?: string
+  data_source?: string
+  delta_source?: string
+  mark_price?: number | null
+  open_interest?: number | null
+  oi_change_pct?: number | null
+  bar_delta?: number | null
+  cvd_slope?: number | null
+  funding_rate?: number | null
+  series: { t: number; close: number; delta: number; cvd: number }[]
+  liquidation_map: {
+    bands: FlowLiqBand[]
+    realized_event_count?: number
+    realized_notional_usd?: number
+    source?: string
+    disclaimer?: string
+  }
+}
+
 export type RuleScreenerRow = {
   rule_id: string
   symbol: string
