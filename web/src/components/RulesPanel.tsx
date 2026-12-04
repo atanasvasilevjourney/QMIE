@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api/client'
-import type { RuleCatalogEntry, RuleScreenerResponse } from '../types'
+import type { RuleCatalogEntry, RuleFeedRow, RuleScreenerRow, RuleScreenerResponse } from '../types'
+import { RuleTerminalChart } from './RuleTerminalChart'
 import { Empty, PanelShell } from './RadarPanel'
 
 type Props = {
@@ -14,6 +15,9 @@ export function RulesPanel({ onChart }: Props) {
   const [data, setData] = useState<RuleScreenerResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [selected, setSelected] = useState<RuleScreenerRow | null>(null)
+  const [feed, setFeed] = useState<RuleFeedRow[]>([])
+  const [profileNote, setProfileNote] = useState<string | null>(null)
 
   useEffect(() => {
     api
@@ -40,13 +44,48 @@ export function RulesPanel({ onChart }: Props) {
     void refresh()
   }, [refresh])
 
+  useEffect(() => {
+    api.rulesProfile().then((p) => {
+      setProfileNote(
+        p.live_scan
+          ? `Live bar-close scan · up to ${p.max_symbols_per_pass} symbols`
+          : 'On-demand scan only (enable RULE_ENGINE_LIVE_SCAN on API)',
+      )
+    }).catch(() => setProfileNote(null))
+    const loadFeed = () => {
+      api.rulesFeed(30).then((f) => setFeed(f.rows)).catch(() => setFeed([]))
+    }
+    loadFeed()
+    const id = window.setInterval(loadFeed, 30_000)
+    return () => window.clearInterval(id)
+  }, [])
+
   const rows = data?.rows ?? []
 
   return (
     <div className="space-y-4">
+      <div className="grid gap-4 lg:grid-cols-2">
+        <RuleTerminalChart row={selected} />
+        <PanelShell title="Live signal feed" subtitle={profileNote || 'Persisted rule fires · tickdeck-style badges'}>
+          {feed.length === 0 ? (
+            <Empty>No live fires yet — wait for bar-close scan on Render API.</Empty>
+          ) : (
+            <ul className="space-y-2 text-sm font-mono max-h-[320px] overflow-y-auto">
+              {feed.map((f) => (
+                <li key={f.id ?? `${f.rule_id}-${f.symbol}-${f.fired_at}`} className="border-b border-border/50 pb-2">
+                  <span className="text-cyan text-xs">{f.rule_status}</span>{' '}
+                  <span className="text-ink">{f.symbol?.replace('USDT', '')}</span>{' '}
+                  <span className="text-muted">{f.rule_id}</span>{' '}
+                  <span className={f.side === 'BUY' ? 'text-lime' : 'text-magenta'}>{f.side}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </PanelShell>
+      </div>
       <PanelShell
-        title="Rule engine"
-        subtitle="TEMA-independent · closed-bar triggers · not orders"
+        title="Market scanner"
+        subtitle="Pick strategy + TF · scans universe on closed bars · not orders"
         action={
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <select
@@ -86,7 +125,14 @@ export function RulesPanel({ onChart }: Props) {
         ) : rows.length === 0 && !loading ? (
           <Empty>No triggers on last closed bar — widen universe or wait for next close.</Empty>
         ) : (
-          <RuleHitsTable rows={rows} onChart={onChart} dataSource={data?.data_source} scanned={data?.symbols_scanned} />
+          <RuleHitsTable
+            rows={rows}
+            onChart={onChart}
+            onSelect={setSelected}
+            selected={selected}
+            dataSource={data?.data_source}
+            scanned={data?.symbols_scanned}
+          />
         )}
       </PanelShell>
 
@@ -119,11 +165,15 @@ export function RulesPanel({ onChart }: Props) {
 function RuleHitsTable({
   rows,
   onChart,
+  onSelect,
+  selected,
   dataSource,
   scanned,
 }: {
   rows: RuleScreenerResponse['rows']
   onChart?: (symbol: string, timeframe?: string) => void
+  onSelect?: (row: RuleScreenerRow) => void
+  selected?: RuleScreenerRow | null
   dataSource?: string
   scanned?: number
 }) {
@@ -150,7 +200,12 @@ function RuleHitsTable({
           {rows.map((r) => (
             <tr
               key={`${r.rule_id}-${r.symbol}-${r.bar_close_ts}`}
-              className="border-b border-border/60 font-mono tabular-nums"
+              className={`border-b border-border/60 font-mono tabular-nums cursor-pointer ${
+                selected?.symbol === r.symbol && selected?.bar_close_ts === r.bar_close_ts
+                  ? 'bg-cyan/10'
+                  : 'hover:bg-surface/60'
+              }`}
+              onClick={() => onSelect?.(r)}
             >
               <td className="py-2 pr-2 text-xs text-muted">{r.rule_id}</td>
               <td className="py-2 pr-2 text-ink">{r.symbol.replace('USDT', '')}</td>

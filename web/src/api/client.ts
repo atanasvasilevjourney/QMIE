@@ -143,4 +143,25 @@ export const api = {
     if (ruleId) q.set('rule_id', ruleId)
     return getJson<import('../types').RuleScreenerResponse>(`/rules/screener?${q}`)
   },
+  rulesFeed: (limit = 40) =>
+    getJson<import('../types').RuleFeedResponse>(`/rules/feed?limit=${limit}`),
+  rulesProfile: () => getJson<import('../types').RuleScanProfile>('/rules/profile'),
+  chartsRule: (
+    symbol: string,
+    timeframe: string,
+    limit: number,
+    entry?: number,
+    stop?: number,
+    takeProfit?: number,
+  ) => {
+    const q = new URLSearchParams({
+      symbol,
+      timeframe,
+      limit: String(limit),
+    })
+    if (entry != null) q.set('entry', String(entry))
+    if (stop != null) q.set('stop', String(stop))
+    if (takeProfit != null) q.set('take_profit', String(takeProfit))
+    return getJson<import('../types').RuleChartPayload>(`/charts/rule?${q}`)
+  },
 }

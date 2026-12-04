@@ -289,6 +289,13 @@ async def lifespan(app: FastAPI):
         levier_notify=s.levier_notify,
         levier_cfg=levier_cfg,
         levier_kline_limit=s.levier_kline_limit,
+        rule_engine_enabled=(
+            s.rule_engine_enabled
+            and s.rule_engine_live_scan
+            and rule_engine_cfg is not None
+        ),
+        rule_engine_notify=s.rule_engine_notify,
+        rule_engine_cfg=rule_engine_cfg,
     )
     await scheduler.start()
     state.scheduler = scheduler
@@ -677,13 +684,66 @@ async def rules_screener(
     if not symbols and state.settings:
         symbols = list(state.settings.symbols_static or [])
     cap = max(1, min(int(limit), cfg.universe.max_symbols_per_pass))
-    return await build_rule_screener(
+    body = await build_rule_screener(
         state.client,
         symbols,
         timeframe=tf,
         cfg=cfg,
         max_symbols=cap,
     )
+    return body
+
+
+@app.get("/rules/profile")
+async def rules_profile() -> dict[str, Any]:
+    """Active scan profile (YAML). Desk uses this for strategy/universe picker."""
+    if state.rule_engine_cfg is None:
+        raise HTTPException(503, "rule_engine_disabled")
+    cfg = state.rule_engine_cfg
+    return {
+        "places_orders": False,
+        "name": cfg.name,
+        "timeframes": cfg.scan.timeframes,
+        "rules_enabled": cfg.rules_enabled,
+        "max_symbols_per_pass": cfg.universe.max_symbols_per_pass,
+        "min_quote_vol_24h_usdt": cfg.universe.min_quote_vol_24h_usdt,
+        "live_scan": bool(
+            state.settings
+            and state.settings.rule_engine_live_scan
+            and state.scheduler
+            and state.scheduler.rule_engine_enabled
+        ),
+        "notify": bool(state.settings and state.settings.rule_engine_notify),
+    }
+
+
+@app.get("/rules/feed")
+async def rules_feed(limit: int = 60) -> dict[str, Any]:
+    """Tickdeck-style live fire log with graduation badges per rule."""
+    if state.db is None:
+        raise HTTPException(503, "db_not_ready")
+    from rule_engine.ledger import graduation_status
+
+    rows = await state.db.recent_rule_fires(limit=min(int(limit), 200))
+    rule_ids = {str(r.get("rule_id") or "") for r in rows}
+    totals = {
+        rid: await state.db.count_rule_fires(rid) for rid in rule_ids if rid
+    }
+    enriched = []
+    for r in rows:
+        rid = str(r.get("rule_id") or "")
+        total = totals.get(rid, 0)
+        enriched.append({
+            **r,
+            "rule_status": graduation_status(total),
+            "places_orders": False,
+        })
+    return {
+        "places_orders": False,
+        "count": len(enriched),
+        "rows": enriched,
+        "note": "NEW<5 fires, TRIAL<10 per rule (forward outcomes upgrade next).",
+    }
 
 
 @app.get("/agents/briefing")
@@ -805,6 +865,39 @@ async def get_charts_price(
     payload["bars"] = bars_payload(df)
     payload["trades"] = align_trades(payload["bars"], payload["trades"], chart_tf=tf)
     return payload
+
+
+@app.get("/charts/rule")
+async def get_charts_rule(
+    symbol: str,
+    timeframe: str = "5m",
+    limit: int = 200,
+    entry: float | None = None,
+    stop: float | None = None,
+    take_profit: float | None = None,
+) -> dict[str, Any]:
+    """Terminal chart: OHLC + EMA20/50 for rule review. Not TradingView."""
+    from charts import rule_chart_payload
+
+    if state.client is None:
+        raise HTTPException(503, "scanner_not_ready")
+    sym = (symbol or "").upper().replace("-", "").replace(".P", "")
+    tf = (timeframe or "5m").lower()
+    if tf not in ALLOWED_CHART_TFS:
+        raise HTTPException(400, "bad_timeframe")
+    lim = max(40, min(400, limit))
+    df = await state.client.fetch_klines(sym, tf, limit=lim)
+    levels = {}
+    if entry is not None:
+        levels["entry"] = entry
+    if stop is not None:
+        levels["stop"] = stop
+    if take_profit is not None:
+        levels["take_profit"] = take_profit
+    body = rule_chart_payload(df, levels=levels)
+    body["symbol"] = sym
+    body["timeframe"] = tf
+    return body
 
 
 @app.post("/paper/sync")

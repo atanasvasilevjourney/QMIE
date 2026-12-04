@@ -278,6 +278,46 @@ export type RuleScreenerResponse = {
   rows: RuleScreenerRow[]
 }
 
+export type RuleFeedRow = {
+  id?: number
+  fired_at?: string
+  rule_id: string
+  symbol: string
+  side: string
+  timeframe: string
+  signal_price?: number
+  stop_loss?: number | null
+  take_profit?: number | null
+  rule_status?: 'NEW' | 'TRIAL' | 'GRADUATED'
+}
+
+export type RuleFeedResponse = {
+  places_orders: boolean
+  count: number
+  rows: RuleFeedRow[]
+  note?: string
+}
+
+export type RuleScanProfile = {
+  places_orders: boolean
+  name: string
+  timeframes: string[]
+  rules_enabled: string[]
+  max_symbols_per_pass: number
+  live_scan: boolean
+  notify: boolean
+}
+
+export type RuleChartBar = { t: number; o: number; h: number; l: number; c: number }
+export type RuleChartPayload = {
+  bars: RuleChartBar[]
+  ema20: { t: number; v: number }[]
+  ema50: { t: number; v: number }[]
+  levels: Record<string, number>
+  symbol: string
+  timeframe: string
+}
+
 export type RuleCatalogEntry = {
   rule_id: string
   name: string

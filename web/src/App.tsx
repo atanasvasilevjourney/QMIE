@@ -418,9 +418,9 @@ export default function App() {
             >
               <PageHeader
                 kicker="Rule engine"
-                title="Multi-strategy"
-                highlight="screener"
-                lede="Pluggable rules on the scanner universe. TEMA stays separate. Closed-bar triggers only — never orders."
+                title="Terminal"
+                highlight="scanner"
+                lede="Tickdeck-style catalogue + live feed + chart. Choose strategy and timeframe; API scans top-volume perps on bar close."
               />
               <RulesPanel onChart={goChart} />
             </motion.div>

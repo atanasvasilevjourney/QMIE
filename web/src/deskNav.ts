@@ -8,7 +8,7 @@ const ALL: NavItem[] = [
   { id: 'today', label: 'Today', hint: 'Swing digest' },
   { id: 'ops', label: 'Ops', hint: 'Radar + tables' },
   { id: 'screens', label: 'Screens', hint: 'Combo list' },
-  { id: 'rules', label: 'Rules', hint: 'Multi-strategy' },
+  { id: 'rules', label: 'Terminal', hint: 'Rules + chart' },
   { id: 'flow', label: 'Flow', hint: 'OI · CVD · VA' },
   { id: 'charts', label: 'Charts', hint: 'Equity + price' },
   { id: 'guide', label: 'Guide', hint: 'Playbook' },

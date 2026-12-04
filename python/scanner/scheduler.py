@@ -96,6 +96,9 @@ class ScannerScheduler:
         levier_notify: bool = True,
         levier_cfg: object | None = None,
         levier_kline_limit: int = 120,
+        rule_engine_enabled: bool = False,
+        rule_engine_notify: bool = False,
+        rule_engine_cfg: object | None = None,
     ):
         self.client = client
         self.universe = universe
@@ -154,6 +157,12 @@ class ScannerScheduler:
         self._levier_prev_top: set[str] = set()
         self.last_levier: dict = {}
 
+        self.rule_engine_enabled = rule_engine_enabled and rule_engine_cfg is not None
+        self.rule_engine_notify = rule_engine_notify
+        self.rule_engine_cfg = rule_engine_cfg
+        self._last_rule_seen: dict[str, int] = {}
+        self.last_rule_scan: dict = {}
+
         # Stats exposed via /health
         self.stats = {
             "passes": 0,
@@ -169,6 +178,9 @@ class ScannerScheduler:
             "levier_passes": 0,
             "levier_alerts": 0,
             "last_levier_at": None,
+            "rule_engine_passes": 0,
+            "rule_engine_fires": 0,
+            "last_rule_engine_at": None,
         }
 
     # ─── Lifecycle ───────────────────────────────────────────────────────
@@ -184,6 +196,11 @@ class ScannerScheduler:
             self._last_long_vol_seen = _last_close_ts(now, _tf_seconds("15m"))
         if self.levier_enabled:
             self._last_levier_seen = _last_close_ts(now, _tf_seconds("30m"))
+        if self.rule_engine_enabled and self.rule_engine_cfg is not None:
+            for tf in getattr(self.rule_engine_cfg, "scan").timeframes:
+                self._last_rule_seen[str(tf).lower()] = _last_close_ts(
+                    now, _tf_seconds(str(tf).lower()),
+                )
         self._task = asyncio.create_task(self._run())
         logger.info(
             "Scanner scheduler started: TFs=%s radar=%s symbols=universe",
@@ -268,6 +285,20 @@ class ScannerScheduler:
                 except Exception:
                     logger.exception("Long-vol pass failed")
                     self.stats["errors"] += 1
+
+        if self.rule_engine_enabled and self.rule_engine_cfg is not None:
+            for tf in self.rule_engine_cfg.scan.timeframes:
+                tf_l = str(tf).lower()
+                tf_sec = _tf_seconds(tf_l)
+                cur = _last_close_ts(now, tf_sec)
+                last = self._last_rule_seen.get(tf_l, 0)
+                if (cur > last) and (now - cur >= 5):
+                    try:
+                        await self._rule_engine_pass(tf_l)
+                        self._last_rule_seen[tf_l] = cur
+                    except Exception:
+                        logger.exception("Rule engine pass failed tf=%s", tf_l)
+                        self.stats["errors"] += 1
 
         # Daily Trend Radar — once per closed 1D bar. Advance _last_radar_seen
         # only after a successful publish so transient failures retry.
@@ -537,6 +568,49 @@ class ScannerScheduler:
         logger.info(
             "LevierScan pass: symbols=%d board=%d alerts=%d",
             len(panels), len(board), alerts,
+        )
+
+    async def _rule_engine_pass(self, timeframe: str) -> None:
+        from rule_engine.live_scan import build_rule_screener
+        from rule_engine.persist import ingest_screener_rows
+
+        cfg = self.rule_engine_cfg
+        if cfg is None:
+            return
+        symbols = await self.universe.get()
+        if not symbols:
+            return
+        cap = int(getattr(cfg.universe, "max_symbols_per_pass", 48))
+        body = await build_rule_screener(
+            self.client,
+            symbols,
+            timeframe=timeframe,
+            cfg=cfg,
+            max_symbols=cap,
+        )
+        self.last_rule_scan = body
+        rows = body.get("rows") or []
+        db = getattr(self.dispatcher, "db", None)
+        ing = {"inserted": 0, "notified": 0}
+        if db is not None and rows:
+            ing = await ingest_screener_rows(
+                db,
+                rows,
+                dispatcher=self.dispatcher,
+                notify=self.rule_engine_notify,
+                notify_graduated_only=True,
+            )
+        self.stats["rule_engine_passes"] += 1
+        self.stats["rule_engine_fires"] += int(ing.get("inserted") or 0)
+        self.stats["last_rule_engine_at"] = int(time.time())
+        if ing.get("notified"):
+            self.stats["alerts_dispatched"] += int(ing["notified"])
+        logger.info(
+            "Rule engine pass tf=%s scanned=%s hits=%d new_fires=%d",
+            timeframe,
+            body.get("symbols_scanned"),
+            body.get("hit_count"),
+            ing.get("inserted"),
         )
 
     async def _long_vol_pass(self) -> None:

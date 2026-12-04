@@ -164,6 +164,8 @@ class Settings(BaseSettings):
     # ─── Rule engine (multi-strategy; TEMA-independent) ────────────────
     rule_engine_enabled: bool = True
     rule_engine_config_path: str = "configs/rule_engine_v1.yaml"
+    rule_engine_live_scan: bool = True
+    rule_engine_notify: bool = False
 
     # ─── OpenAI analysis overlay (optional; never scores, never orders) ─
     openai_api_key: Optional[str] = None
