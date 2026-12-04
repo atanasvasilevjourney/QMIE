@@ -1,0 +1,47 @@
+# QMIE Terminal App — task tracker
+
+Master plan: `docs/qmie-terminal-app-development-plan.md`
+
+## Phase 1 — Credible terminal (in progress)
+
+### Backend
+- [x] Rule engine package + built-in rules (vwap, trend, ema5 pullback)
+- [x] `rule_fires` ledger + `GET /rules/feed`
+- [x] Bar-close `_rule_engine_pass` + config flags
+- [x] `GET /flow/orderflow/{symbol}` (OI, delta, CVD, liq bands)
+- [ ] `rule_outcomes` table + bar-forward SL/TP job
+- [ ] Graduation: NEW/TRIAL/GRADUATED from **outcomes**, not fire count
+- [ ] `PATCH /rules/profile` (enabled rules, TFs, max_symbols)
+- [ ] `docs/deployment.md` — Terminal env section
+- [ ] Per-rule backtest CLI (Phase 2 gate)
+
+### Desk UI
+- [x] Terminal tab + RulesPanel (catalogue, screener, feed)
+- [x] `lightweight-charts` + `/charts/rule`
+- [x] Flow Review orderflow block (CVD + liq bands)
+- [ ] Feed **card grid** (LIVE / WAIT / closed)
+- [ ] Detail rail (catalogue 4 questions + levels)
+- [ ] Scan profile UI wired to `PATCH /rules/profile`
+- [ ] Rule WAIT vs TRIGGERED in screener rows
+
+### Quality
+- [x] `tests/test_rule_engine.py`, `test_flow_orderflow.py`
+- [ ] E2E smoke script or documented manual checklist in plan
+- [ ] CI includes web build on terminal-touch PRs (verify workflow)
+
+## Phase 2 — Measured edge
+- [ ] `flow_snapshots` + FlowScheduler
+- [ ] `GET /rules/stream` (SSE)
+- [ ] Universe 120+ + staggered scans
+- [ ] Desk: per-rule backtest stats panel
+
+## Phase 3 — HL + alerts
+- [ ] HL read-only ingest worker
+- [ ] 3 HL-context rule plugins
+- [ ] CVD divergence + optional FLOW alerts
+- [ ] Optional Coinglass proxy (env key)
+
+## Decisions needed (product)
+- [ ] Default Terminal TF set: 5m+1h+4h vs 1h+4h only for live scan
+- [ ] Separate Discord webhook tag `[RULE]` vs shared channel
+- [ ] VP session boundary: UTC day vs rolling 24h

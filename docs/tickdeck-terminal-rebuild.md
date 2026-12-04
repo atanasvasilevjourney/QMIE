@@ -1,5 +1,7 @@
 # Tickdeck-style terminal rebuild (QMIE desk)
 
+**Full development plan:** `docs/qmie-terminal-app-development-plan.md` · **Tasks:** `tasks/terminal-app-todo.md`
+
 Target: **[tickdeck.xyz/pravila](https://tickdeck.xyz/pravila)** — open rule catalogue, live forward record, strategy pick, full-market scan, chart + signal feed. **QMIE stays signal-only** (no HL order API).
 
 ## What tickdeck does (product model)
