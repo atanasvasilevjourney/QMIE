@@ -15,6 +15,7 @@
 | Reference | What users want | QMIE answer |
 |-----------|-----------------|-------------|
 | [tickdeck pravila](https://tickdeck.xyz/pravila) | Open rules, live match record, full-market scan | Rule catalogue + `rule_fires` + feed (outcomes next) |
+| [PerpSignal Desk](https://perpsignaldesk.com/) | Live OB, liq/liquidity heatmaps, CHOP, Cipher 15m AI, paper SaaS | Terminal **display** parity (PSD-1–4); **no** Cipher clone — see `docs/competitive-perpsignaldesk.md` |
 | TradeTerminal / SignalCortex mocks | LIVE/WAIT cards, detail rail, measured stats | Terminal UI v2 + graduation on outcomes |
 | Coinglass / Hyblock | OI, CVD, liquidation heatmaps | Flow screener + `/flow/orderflow` (v1 bands) |
 | TwilightCore terminal | WS ticks, AI confidence | **Decline** as signal engine; optional template Take on flow only |
@@ -291,6 +292,7 @@ Single developer: strict order **1 → 2 → 3** per phase list.
 | `docs/spaceman-module-plan.md` | Flow module depth |
 | `docs/rule-engine.md` | Adding rules |
 | `docs/streaming-data-sources.md` | Venue policy |
+| `docs/competitive-perpsignaldesk.md` | PerpSignal Desk benchmark |
 | `docs/deployment.md` | Vercel vs Render |
 | `tasks/terminal-app-todo.md` | Checkable sprint list |
 
