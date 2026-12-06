@@ -129,6 +129,98 @@ def _cmd_backtest(args: argparse.Namespace) -> int:
     return 0
 
 
+def _donchian_symbols(args: argparse.Namespace) -> list[str]:
+    from long_vol.scan.volscan import DEFAULT_LIQUID_SYMBOLS
+
+    return args.symbols or DEFAULT_LIQUID_SYMBOLS[: args.max_symbols]
+
+
+def _load_1h_panels(args: argparse.Namespace) -> tuple[dict, dict]:
+    from backtest.data_loader import load_klines
+
+    end = date.today() - timedelta(days=1)
+    start_1h = end - timedelta(days=args.days)
+    start_1d = end - timedelta(days=max(args.days, 45))
+    panels_1h: dict = {}
+    daily: dict = {}
+    for sym in _donchian_symbols(args):
+        df1 = load_klines(sym, "1h", start_1h, end)
+        if len(df1) >= 50:
+            panels_1h[sym] = df1
+        dfD = load_klines(sym, "1d", start_1d, end)
+        if len(dfD) >= 20:
+            daily[sym] = dfD
+    return panels_1h, daily
+
+
+def _cmd_donchian_scan(args: argparse.Namespace) -> int:
+    from long_vol.donchian_1h.scan import scan_donchian_1h_universe
+
+    panels_1h, daily = _load_1h_panels(args)
+    rows = scan_donchian_1h_universe(panels_1h, daily, top_n_atr=args.top)
+    if args.json:
+        print(json.dumps(rows, indent=2, default=str))
+    else:
+        alerts = [r for r in rows if r.get("alert")]
+        print(f"1H Donchian(20) scan — {len(panels_1h)} symbols, {len(alerts)} break alerts")
+        for r in alerts:
+            print(
+                f"  {r['side']:5} {r['symbol']:12} close={r['close']:.4g} "
+                f"up={r['don_up']:.4g} dn={r['don_dn']:.4g}"
+            )
+        if not alerts:
+            print("  (no closed-bar break on latest 1h)")
+    return 0
+
+
+def _cmd_donchian_backtest(args: argparse.Namespace) -> int:
+    from long_vol.donchian_1h.backtest import run_donchian_1h_backtest
+
+    panels_1h, _ = _load_1h_panels(args)
+    if not panels_1h:
+        print("no 1h data", file=sys.stderr)
+        return 1
+    res = run_donchian_1h_backtest(
+        panels_1h,
+        entry_n=args.entry,
+        exit_n=args.exit,
+        stop_atr_mult=args.stop_atr,
+        cooldown_bars=args.cooldown,
+    )
+    report = {
+        "period_days": args.days,
+        "symbols": list(panels_1h.keys()),
+        "params": {"entry_n": args.entry, "exit_n": args.exit, "stop_atr": args.stop_atr},
+        "summary": res.summary,
+        "by_side": res.summary_by_side,
+        "events": len(res.events),
+    }
+    art = Path("/opt/cursor/artifacts")
+    art.mkdir(parents=True, exist_ok=True)
+    (art / "donchian_1h_backtest_report.json").write_text(json.dumps(report, indent=2, default=str))
+    res.trades.to_csv(art / "donchian_1h_trades.csv", index=False)
+    if args.json:
+        print(json.dumps(report, indent=2, default=str))
+    else:
+        print(f"1H Donchian breakout validation ({args.days}d, {len(panels_1h)} symbols, DC {args.entry}/{args.exit})")
+        print(f"  Events (raw breaks): {len(res.events)}  |  Trades: {res.summary.get('n', 0)}")
+        print(
+            f"  ALL   win={res.summary.get('win_rate_pct', 0):.1f}%  "
+            f"mean_net={res.summary.get('mean_net_pct', 0):+.3f}%  "
+            f"median_net={res.summary.get('median_net_pct', 0):+.3f}%  "
+            f"PF={res.summary.get('profit_factor', float('nan')):.2f}"
+        )
+        if res.summary.get("event_study_24h_mean_pct") is not None:
+            print(f"  Event study hold-24h mean net: {res.summary['event_study_24h_mean_pct']:+.3f}%")
+        for side, s in res.summary_by_side.items():
+            print(
+                f"  {side:5} n={s.get('n', 0):4d} win={s.get('win_rate_pct', 0):.1f}% "
+                f"mean_net={s.get('mean_net_pct', 0):+.3f}% PF={s.get('profit_factor', float('nan')):.2f}"
+            )
+    print("wrote", art / "donchian_1h_backtest_report.json")
+    return 0
+
+
 def _cmd_volscan(args: argparse.Namespace) -> int:
     from long_vol.scan.volscan import INTRADAY_TFS, run_volscan
 
@@ -190,6 +282,23 @@ def main(argv: list[str] | None = None) -> int:
     bt.add_argument("--raw", action="store_true", help="include ungated entries (debug)")
     bt.add_argument("--json", action="store_true")
     bt.set_defaults(func=_cmd_backtest)
+    dscan = sub.add_parser("donchian-scan", help="Latest closed 1h DC(20) long/short breaks")
+    dscan.add_argument("--symbols", nargs="+")
+    dscan.add_argument("--days", type=int, default=45)
+    dscan.add_argument("--max-symbols", type=int, default=30)
+    dscan.add_argument("--top", type=int, default=50, help="ATR rank context")
+    dscan.add_argument("--json", action="store_true")
+    dscan.set_defaults(func=_cmd_donchian_scan)
+    dbt = sub.add_parser("donchian-backtest", help="Validate 1h Donchian breakout (long+short)")
+    dbt.add_argument("--symbols", nargs="+")
+    dbt.add_argument("--days", type=int, default=365)
+    dbt.add_argument("--max-symbols", type=int, default=20)
+    dbt.add_argument("--entry", type=int, default=20)
+    dbt.add_argument("--exit", type=int, default=10)
+    dbt.add_argument("--stop-atr", type=float, default=2.0)
+    dbt.add_argument("--cooldown", type=int, default=6, help="1h bars between entries")
+    dbt.add_argument("--json", action="store_true")
+    dbt.set_defaults(func=_cmd_donchian_backtest)
     args = p.parse_args(argv)
     return int(args.func(args))
 
