@@ -45,6 +45,37 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_volscan(args: argparse.Namespace) -> int:
+    from long_vol.scan.volscan import INTRADAY_TFS, run_volscan
+
+    tfs = tuple(s.strip() for s in args.timeframes.split(",") if s.strip())
+    if not tfs:
+        tfs = INTRADAY_TFS
+    payload = run_volscan(
+        symbols=args.symbols,
+        top_n=args.top,
+        days_daily=args.days_daily,
+        days_intraday=args.days,
+        timeframes=tfs,
+    )
+    if args.json:
+        print(json.dumps(payload, indent=2, default=str))
+    else:
+        print(f"Vol rank (top {args.top} by daily ATR% as of {payload['end']}):")
+        for r in payload["vol_rank"][:10]:
+            exp = r.get("atr_expansion_pct")
+            exp_s = f" exp14d={exp:+.1f}%" if exp == exp else ""
+            print(f"  {r['symbol']:12} atr%={r['atr_pct']:.2f}{exp_s}")
+        print(f"MTF setups on {len(payload['mtf_watch'])} symbols:")
+        for row in payload["mtf_watch"][:15]:
+            flat = []
+            for tf, hits in row["setups"].items():
+                for h in hits:
+                    flat.append(f"{tf}:{h['setup']}")
+            print(f"  {row['symbol']}: {', '.join(flat)}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="longvol")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -55,6 +86,17 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("--width-lookback", type=int, default=0)
     scan.add_argument("--json", action="store_true")
     scan.set_defaults(func=_cmd_scan)
+    vscan = sub.add_parser(
+        "volscan",
+        help="Rank universe by 14d daily ATR%% + MTF Donchian/VWAP setup labels",
+    )
+    vscan.add_argument("--top", type=int, default=30)
+    vscan.add_argument("--days", type=int, default=21, help="intraday history days")
+    vscan.add_argument("--days-daily", type=int, default=45)
+    vscan.add_argument("--symbols", nargs="+")
+    vscan.add_argument("--timeframes", default=",".join(("15m", "1h", "4h")))
+    vscan.add_argument("--json", action="store_true")
+    vscan.set_defaults(func=_cmd_volscan)
     args = p.parse_args(argv)
     return int(args.func(args))
 
