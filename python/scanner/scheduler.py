@@ -162,6 +162,7 @@ class ScannerScheduler:
         self.rule_engine_cfg = rule_engine_cfg
         self._last_rule_seen: dict[str, int] = {}
         self.last_rule_scan: dict = {}
+        self._last_flow_seen: int = 0
 
         # Stats exposed via /health
         self.stats = {
@@ -181,6 +182,8 @@ class ScannerScheduler:
             "rule_engine_passes": 0,
             "rule_engine_fires": 0,
             "last_rule_engine_at": None,
+            "flow_snapshot_passes": 0,
+            "last_flow_snapshot_at": None,
         }
 
     # ─── Lifecycle ───────────────────────────────────────────────────────
@@ -201,6 +204,7 @@ class ScannerScheduler:
                 self._last_rule_seen[str(tf).lower()] = _last_close_ts(
                     now, _tf_seconds(str(tf).lower()),
                 )
+        self._last_flow_seen = _last_close_ts(now, _tf_seconds("4h"))
         self._task = asyncio.create_task(self._run())
         logger.info(
             "Scanner scheduler started: TFs=%s radar=%s symbols=universe",
@@ -299,6 +303,16 @@ class ScannerScheduler:
                     except Exception:
                         logger.exception("Rule engine pass failed tf=%s", tf_l)
                         self.stats["errors"] += 1
+
+        h4 = _tf_seconds("4h")
+        cur4 = _last_close_ts(now, h4)
+        if (cur4 > self._last_flow_seen) and (now - cur4 >= 5):
+            try:
+                await self._flow_snapshot_pass(cur4)
+                self._last_flow_seen = cur4
+            except Exception:
+                logger.exception("Flow snapshot pass failed")
+                self.stats["errors"] += 1
 
         # Daily Trend Radar — once per closed 1D bar. Advance _last_radar_seen
         # only after a successful publish so transient failures retry.
@@ -625,6 +639,32 @@ class ScannerScheduler:
             body.get("hit_count"),
             ing.get("inserted"),
         )
+
+    async def _flow_snapshot_pass(self, bar_close_ts: int) -> None:
+        """Cache 4h flow rows so the desk does not fan out REST on every click."""
+        from scanner.flow_metrics import build_flow_screener
+
+        db = getattr(self.dispatcher, "db", None)
+        if db is None:
+            return
+        symbols = await self.universe.get()
+        if not symbols:
+            return
+        body = await build_flow_screener(
+            self.client,
+            symbols,
+            timeframe="4h",
+            view="combo",
+            max_symbols=min(40, len(symbols)),
+        )
+        n = await db.insert_flow_snapshots(
+            body.get("rows") or [],
+            timeframe="4h",
+            bar_close_ts=int(bar_close_ts) * 1000,
+        )
+        self.stats["flow_snapshot_passes"] += 1
+        self.stats["last_flow_snapshot_at"] = int(time.time())
+        logger.info("Flow snapshot pass stored=%d", n)
 
     async def _long_vol_pass(self) -> None:
         """15m long-vol breakout scan — closed bar only; alerts via dispatch_inbound."""

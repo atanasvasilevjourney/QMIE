@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api/client'
+import { resolveApiBases } from '../api/bases'
 import type {
   RuleCatalogEntry,
   RuleFeedRow,
+  RuleForwardStat,
   RuleScanProfile,
   RuleScreenerRow,
   RuleScreenerResponse,
@@ -28,6 +30,7 @@ export function RulesPanel({ onChart }: Props) {
   const [profileDraft, setProfileDraft] = useState<string[]>([])
   const [profileSaving, setProfileSaving] = useState(false)
   const [profileMsg, setProfileMsg] = useState<string | null>(null)
+  const [stats, setStats] = useState<RuleForwardStat[]>([])
 
   useEffect(() => {
     api
@@ -75,9 +78,30 @@ export function RulesPanel({ onChart }: Props) {
         .then((f) => setFeed(f.rows))
         .catch(() => setFeed([]))
     }
+    const loadStats = () => {
+      api.rulesStats().then((s) => setStats(s.rules)).catch(() => setStats([]))
+    }
     loadFeed()
-    const id = window.setInterval(loadFeed, 30_000)
-    return () => window.clearInterval(id)
+    loadStats()
+    const id = window.setInterval(() => {
+      loadFeed()
+      loadStats()
+    }, 30_000)
+    let es: EventSource | null = null
+    try {
+      const base = (resolveApiBases(import.meta.env.VITE_QMIE_API)[0] || '').replace(/\/$/, '')
+      es = new EventSource(`${base}/rules/stream`)
+      es.onmessage = () => {
+        loadFeed()
+        loadStats()
+      }
+    } catch {
+      es = null
+    }
+    return () => {
+      window.clearInterval(id)
+      es?.close()
+    }
   }, [])
 
   const chartRow = useMemo((): RuleScreenerRow | null => {
@@ -134,6 +158,23 @@ export function RulesPanel({ onChart }: Props) {
 
   return (
     <div className="space-y-4">
+      {stats.length > 0 ? (
+        <PanelShell title="Forward record" subtitle="Resolved SL/TP matches · not a historical backtest">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {stats.map((s) => (
+              <article key={s.rule_id} className="rounded-lg border border-border p-3 font-mono text-sm">
+                <p className="text-ink">{s.rule_id}</p>
+                <p className="mt-1 text-xs text-cyan">{s.rule_status}</p>
+                <p className="mt-2 tabular text-muted">
+                  W {s.wins} · L {s.losses} · open {s.open}
+                  {s.win_rate != null ? ` · WR ${(s.win_rate * 100).toFixed(0)}%` : ''}
+                </p>
+              </article>
+            ))}
+          </div>
+        </PanelShell>
+      ) : null}
+
       {catalog.length > 0 && profile ? (
         <PanelShell title="Scan profile" subtitle="Enabled strategies persist on API · never orders">
           <div className="flex flex-wrap gap-2">

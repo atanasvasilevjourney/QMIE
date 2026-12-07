@@ -30,10 +30,10 @@ Master plan: `docs/qmie-terminal-app-development-plan.md`
 - [ ] CI includes web build on terminal-touch PRs (verify workflow)
 
 ## Phase 2 — Measured edge
-- [ ] `flow_snapshots` + FlowScheduler
-- [ ] `GET /rules/stream` (SSE)
-- [ ] Universe 120+ + staggered scans
-- [ ] Desk: per-rule backtest stats panel
+- [x] `flow_snapshots` on 4h close; Flow screener reads cache when present
+- [x] `GET /rules/stream` (SSE) + desk EventSource refresh
+- [x] Universe cap 120 in `rule_engine_v1.yaml`
+- [x] Desk forward-record panel (`GET /rules/stats`) — Vision backtest CLI still open
 
 ## Phase 3 — HL + alerts
 - [ ] HL read-only ingest worker

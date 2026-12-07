@@ -41,6 +41,7 @@ Endpoints:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -50,7 +51,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import ValidationError
 
 from desk_static import desk_file, find_desk_dist, wants_html
@@ -516,10 +517,26 @@ async def get_flow_screener(
     v = (view or "combo").strip().lower()
     if v not in FLOW_VIEWS:
         raise HTTPException(400, f"view must be one of {list(FLOW_VIEWS)}")
-    cap = max(1, min(int(limit), 30))
+    cap = max(1, min(int(limit), 40))
     symbols = await state.scheduler.universe.get()
     if not symbols and state.settings:
         symbols = list(state.settings.symbols_static or [])
+    if state.db is not None and tf == "4h":
+        cached = await state.db.latest_flow_snapshots(tf, limit=cap)
+        if len(cached) >= min(4, cap):
+            from scanner.flow_metrics import _attach_scores, _sort_rows
+
+            _attach_scores(cached)
+            _sort_rows(cached, v)
+            return {
+                "places_orders": False,
+                "data_source": state.client.name,
+                "timeframe": tf,
+                "view": v,
+                "cached": True,
+                "rows": cached,
+                "note": "Served from 4h flow_snapshots (bar-close cache).",
+            }
     return await build_flow_screener(
         state.client, symbols, timeframe=tf, view=v, max_symbols=cap,
     )
@@ -769,6 +786,41 @@ async def rules_outcomes_resolve(limit: int = 40) -> dict[str, Any]:
     from rule_engine.outcomes import resolve_pending_outcomes
 
     return await resolve_pending_outcomes(state.db, state.client, limit=min(int(limit), 80))
+
+
+@app.get("/rules/stats")
+async def rules_stats() -> dict[str, Any]:
+    """Forward win/loss counts per rule (resolved outcomes)."""
+    if state.db is None:
+        raise HTTPException(503, "db_not_ready")
+    from rule_engine.forward_stats import decorate_outcome_rows
+
+    rows = decorate_outcome_rows(await state.db.rule_outcome_stats())
+    return {"places_orders": False, "rules": rows}
+
+
+@app.get("/rules/stream")
+async def rules_stream() -> StreamingResponse:
+    """SSE heartbeat of the newest rule fire id. Desk refreshes the feed on change."""
+    if state.db is None:
+        raise HTTPException(503, "db_not_ready")
+
+    async def events():
+        last = 0
+        while True:
+            if state.db is None:
+                break
+            rows = await state.db.recent_rule_fires(limit=1)
+            newest = int(rows[0]["id"]) if rows else 0
+            if newest != last:
+                last = newest
+                payload = json.dumps({"newest_id": newest, "places_orders": False})
+                yield f"data: {payload}\n\n"
+            else:
+                yield ": ping\n\n"
+            await asyncio.sleep(12)
+
+    return StreamingResponse(events(), media_type="text/event-stream")
 
 
 @app.get("/rules/feed")

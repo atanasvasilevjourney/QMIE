@@ -327,6 +327,17 @@ export type RuleFeedRow = {
   exit_price?: number | null
 }
 
+export type RuleForwardStat = {
+  rule_id: string
+  wins: number
+  losses: number
+  open: number
+  resolved: number
+  win_rate: number | null
+  rule_status: 'NEW' | 'TRIAL' | 'GRADUATED'
+  note?: string
+}
+
 export type RuleFeedResponse = {
   places_orders: boolean
   count: number

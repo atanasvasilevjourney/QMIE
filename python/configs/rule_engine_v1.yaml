@@ -5,7 +5,7 @@ scan:
   kline_limit: 220
   min_bars: 80
 universe:
-  max_symbols_per_pass: 80
+  max_symbols_per_pass: 120
   min_quote_vol_24h_usdt: 1_000_000
 scan_profile:
   name: terminal_default

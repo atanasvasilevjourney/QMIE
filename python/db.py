@@ -131,6 +131,17 @@ CREATE TABLE IF NOT EXISTS rule_scan_profile (
     payload    TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS flow_snapshots (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    captured_at   TEXT NOT NULL,
+    symbol        TEXT NOT NULL,
+    timeframe     TEXT NOT NULL,
+    bar_close_ts  INTEGER NOT NULL,
+    payload       TEXT NOT NULL,
+    UNIQUE(symbol, timeframe, bar_close_ts)
+);
+CREATE INDEX IF NOT EXISTS ix_flow_snapshots_tf ON flow_snapshots(timeframe, captured_at DESC);
+
 CREATE TABLE IF NOT EXISTS levier_gainer_stats (
     symbol          TEXT NOT NULL,
     gainer_day      TEXT NOT NULL,
@@ -387,6 +398,80 @@ class Database:
                 (now, raw),
             )
             await db.commit()
+
+    async def insert_flow_snapshots(
+        self,
+        rows: list[dict[str, Any]],
+        *,
+        timeframe: str,
+        bar_close_ts: int,
+    ) -> int:
+        now = _now()
+        n = 0
+        async with aiosqlite.connect(self.path) as db:
+            for row in rows:
+                sym = str(row.get("symbol") or "")
+                if not sym:
+                    continue
+                cur = await db.execute(
+                    """
+                    INSERT OR IGNORE INTO flow_snapshots
+                    (captured_at, symbol, timeframe, bar_close_ts, payload)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (now, sym, timeframe, bar_close_ts, json.dumps(row)),
+                )
+                if cur.rowcount:
+                    n += 1
+            await db.commit()
+        return n
+
+    async def latest_flow_snapshots(self, timeframe: str, limit: int = 40) -> list[dict[str, Any]]:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                """
+                SELECT payload, captured_at, bar_close_ts FROM flow_snapshots
+                WHERE timeframe = ?
+                ORDER BY bar_close_ts DESC, id DESC
+                LIMIT ?
+                """,
+                (timeframe, limit * 4),
+            ) as cur:
+                raw = [dict(r) for r in await cur.fetchall()]
+        seen: set[str] = set()
+        out: list[dict[str, Any]] = []
+        for rec in raw:
+            try:
+                row = json.loads(rec["payload"])
+            except (TypeError, json.JSONDecodeError):
+                continue
+            sym = str(row.get("symbol") or "")
+            if not sym or sym in seen:
+                continue
+            seen.add(sym)
+            row["snapshot_captured_at"] = rec["captured_at"]
+            row["snapshot_bar_close_ts"] = rec["bar_close_ts"]
+            out.append(row)
+            if len(out) >= limit:
+                break
+        return out
+
+    async def rule_outcome_stats(self) -> list[dict[str, Any]]:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                """
+                SELECT rule_id,
+                       SUM(CASE WHEN status = 'WIN' THEN 1 ELSE 0 END) AS wins,
+                       SUM(CASE WHEN status = 'LOSS' THEN 1 ELSE 0 END) AS losses,
+                       SUM(CASE WHEN status = 'OPEN' THEN 1 ELSE 0 END) AS opens
+                FROM rule_outcomes
+                GROUP BY rule_id
+                ORDER BY rule_id
+                """
+            ) as cur:
+                return [dict(r) for r in await cur.fetchall()]
 
     # ─── LeveriScan persistence ───────────────────────────────────────────────
     async def insert_levier_snapshot(self, payload_json: str) -> int:
