@@ -10,8 +10,15 @@ from typing import Any, Optional
 
 import pandas as pd
 
-ALLOWED_CHART_TFS = frozenset({"1h", "4h", "1d"})
-TF_MS = {"1h": 3_600_000, "4h": 14_400_000, "1d": 86_400_000}
+ALLOWED_CHART_TFS = frozenset({"5m", "15m", "30m", "1h", "4h", "1d"})
+TF_MS = {
+    "5m": 300_000,
+    "15m": 900_000,
+    "30m": 1_800_000,
+    "1h": 3_600_000,
+    "4h": 14_400_000,
+    "1d": 86_400_000,
+}
 
 
 def ts_ms(value: Any) -> Optional[int]:
@@ -237,6 +244,39 @@ def align_trades(
             row["exit"] = exit_obj
         out.append(row)
     return out
+
+
+def rule_chart_payload(
+    df: pd.DataFrame,
+    *,
+    ema_fast: int = 20,
+    ema_slow: int = 50,
+    levels: Optional[dict[str, float]] = None,
+) -> dict[str, Any]:
+    """OHLCV + EMA overlays for terminal charting (desk renders via lightweight-charts)."""
+    from scanner.indicators import ema
+
+    if df is None or df.empty:
+        return {"bars": [], "ema20": [], "ema50": [], "levels": levels or {}}
+    work = df.sort_index()
+    e20 = ema(work["close"], ema_fast)
+    e50 = ema(work["close"], ema_slow)
+    bars = bars_payload(work)
+    ema20: list[dict[str, Any]] = []
+    ema50: list[dict[str, Any]] = []
+    for ts in work.index:
+        t = ts_ms(ts)
+        if t is None:
+            continue
+        ema20.append({"t": t, "v": round(float(e20.loc[ts]), 8)})
+        ema50.append({"t": t, "v": round(float(e50.loc[ts]), 8)})
+    return {
+        "bars": bars,
+        "ema20": ema20,
+        "ema50": ema50,
+        "levels": levels or {},
+        "places_orders": False,
+    }
 
 
 def equity_payload(fills: list[dict[str, Any]]) -> dict[str, Any]:

@@ -20,6 +20,8 @@ Endpoints:
   POST /longvol/once          admin: force one long-vol pass (alerts if enabled)
   GET  /levier/leaderboard    30m tape leaderboard (#LevierScan-style)
   POST /levier/once           admin: force one LeveriScan pass
+  GET  /rules/catalog         rule catalogue (tickdeck-style copy)
+  GET  /rules/screener        multi-rule screener on universe (not TEMA)
   GET  /agents/briefing       six specialist agents in parallel (read-only)
   GET  /agents/desk           DAG analog: start→data→strategy→risk→portfolio
   GET  /agents/checklist/{id} native Smart Checklist for one stored signal
@@ -39,6 +41,7 @@ Endpoints:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -48,7 +51,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import ValidationError
 
 from desk_static import desk_file, find_desk_dist, wants_html
@@ -74,6 +77,7 @@ from paper import PaperBook
 from guide import trading_guide
 from screens import VIEWS, build_screens
 from scanner.flow_metrics import VIEWS as FLOW_VIEWS, build_flow_screener, flow_row_for_symbol
+from scanner.flow_orderflow import build_orderflow_payload
 from charts import ALLOWED_CHART_TFS, align_trades, bars_payload, equity_payload, trades_payload
 
 
@@ -98,6 +102,7 @@ class AppState:
         self.dispatcher: SignalDispatcher | None = None
         self.scheduler: ScannerScheduler | None = None
         self.client = None
+        self.rule_engine_cfg = None
         self.paper: PaperBook | None = None
         self.start_time: float = 0.0
 
@@ -200,6 +205,22 @@ async def lifespan(app: FastAPI):
             logger.exception("LevierScan config failed; disabled")
             levier_cfg = None
 
+    rule_engine_cfg = None
+    if s.rule_engine_enabled:
+        try:
+            from rule_engine.config import load_rule_engine_config
+
+            rp = Path(__file__).resolve().parent / s.rule_engine_config_path
+            yaml_cfg = load_rule_engine_config(rp)
+            from rule_engine.profile_store import load_merged_config
+
+            rule_engine_cfg = await load_merged_config(db, yaml_cfg)
+            logger.info("Rule engine enabled (config=%s)", rp.name)
+        except Exception:
+            logger.exception("Rule engine config failed; /rules/screener disabled")
+            rule_engine_cfg = None
+    state.rule_engine_cfg = rule_engine_cfg
+
     long_vol_cfg = None
     if s.long_vol_enabled:
         try:
@@ -273,6 +294,13 @@ async def lifespan(app: FastAPI):
         levier_notify=s.levier_notify,
         levier_cfg=levier_cfg,
         levier_kline_limit=s.levier_kline_limit,
+        rule_engine_enabled=(
+            s.rule_engine_enabled
+            and s.rule_engine_live_scan
+            and rule_engine_cfg is not None
+        ),
+        rule_engine_notify=s.rule_engine_notify,
+        rule_engine_cfg=rule_engine_cfg,
     )
     await scheduler.start()
     state.scheduler = scheduler
@@ -489,13 +517,41 @@ async def get_flow_screener(
     v = (view or "combo").strip().lower()
     if v not in FLOW_VIEWS:
         raise HTTPException(400, f"view must be one of {list(FLOW_VIEWS)}")
-    cap = max(1, min(int(limit), 30))
+    cap = max(1, min(int(limit), 40))
     symbols = await state.scheduler.universe.get()
     if not symbols and state.settings:
         symbols = list(state.settings.symbols_static or [])
+    if state.db is not None and tf == "4h":
+        cached = await state.db.latest_flow_snapshots(tf, limit=cap)
+        if len(cached) >= min(4, cap):
+            from scanner.flow_metrics import _attach_scores, _sort_rows
+
+            _attach_scores(cached)
+            _sort_rows(cached, v)
+            return {
+                "places_orders": False,
+                "data_source": state.client.name,
+                "timeframe": tf,
+                "view": v,
+                "cached": True,
+                "rows": cached,
+                "note": "Served from 4h flow_snapshots (bar-close cache).",
+            }
     return await build_flow_screener(
         state.client, symbols, timeframe=tf, view=v, max_symbols=cap,
     )
+
+
+@app.get("/flow/orderflow/{symbol}")
+async def get_flow_orderflow(symbol: str, timeframe: str = "4h", limit: int = 48) -> dict[str, Any]:
+    """Bar delta, CVD series, OI context, liquidation price bands (realized or model)."""
+    if state.client is None:
+        raise HTTPException(503, "scanner_not_ready")
+    tf = (timeframe or "4h").strip().lower()
+    if tf not in ("1h", "4h"):
+        raise HTTPException(400, "timeframe must be 1h or 4h")
+    cap = max(12, min(int(limit), 120))
+    return await build_orderflow_payload(state.client, symbol, timeframe=tf, limit=cap)
 
 
 @app.get("/flow/ideas/{symbol}")
@@ -620,12 +676,195 @@ async def levier_once(notify: bool | None = None) -> dict[str, Any]:
     return {"ok": True, "leaders": len(board), "alerts": state.scheduler.stats.get("levier_alerts")}
 
 
+@app.get("/rules/catalog")
+async def rules_catalog() -> dict[str, Any]:
+    """Tickdeck-style catalogue for pluggable rules (not TEMA)."""
+    from rule_engine.engine import catalog_payload
+
+    return {
+        "places_orders": False,
+        "tema_independent": True,
+        "rules": catalog_payload(),
+    }
+
+
+@app.get("/rules/screener")
+async def rules_screener(
+    timeframe: str = "4h",
+    rule_id: str | None = None,
+    limit: int = 48,
+) -> dict[str, Any]:
+    """Run rule engine across the scanner universe on closed bars."""
+    if state.client is None or state.scheduler is None:
+        raise HTTPException(503, "scanner_not_ready")
+    if state.rule_engine_cfg is None:
+        raise HTTPException(503, "rule_engine_disabled")
+    tf = (timeframe or "4h").strip().lower()
+    if tf not in state.rule_engine_cfg.scan.timeframes:
+        raise HTTPException(
+            400,
+            f"timeframe must be one of {state.rule_engine_cfg.scan.timeframes}",
+        )
+    cfg = state.rule_engine_cfg.model_copy(deep=True)
+    if rule_id:
+        rid = rule_id.strip().lower()
+        if rid not in cfg.rules_enabled:
+            raise HTTPException(400, f"rule_id not enabled: {rid}")
+        cfg.rules_enabled = [rid]
+    from rule_engine.live_scan import build_rule_screener
+
+    symbols = await state.scheduler.universe.get()
+    if not symbols and state.settings:
+        symbols = list(state.settings.symbols_static or [])
+    cap = max(1, min(int(limit), cfg.universe.max_symbols_per_pass))
+    body = await build_rule_screener(
+        state.client,
+        symbols,
+        timeframe=tf,
+        cfg=cfg,
+        max_symbols=cap,
+    )
+    return body
+
+
+@app.get("/rules/profile")
+async def rules_profile() -> dict[str, Any]:
+    """Active scan profile (YAML + optional DB override)."""
+    if state.rule_engine_cfg is None:
+        raise HTTPException(503, "rule_engine_disabled")
+    cfg = state.rule_engine_cfg
+    override = await state.db.get_rule_scan_profile() if state.db else None
+    return {
+        "places_orders": False,
+        "name": cfg.name,
+        "timeframes": cfg.scan.timeframes,
+        "rules_enabled": cfg.rules_enabled,
+        "max_symbols_per_pass": cfg.universe.max_symbols_per_pass,
+        "min_quote_vol_24h_usdt": cfg.universe.min_quote_vol_24h_usdt,
+        "persisted_override": override is not None,
+        "live_scan": bool(
+            state.settings
+            and state.settings.rule_engine_live_scan
+            and state.scheduler
+            and state.scheduler.rule_engine_enabled
+        ),
+        "notify": bool(state.settings and state.settings.rule_engine_notify),
+    }
+
+
+@app.patch("/rules/profile")
+async def rules_profile_patch(body: dict[str, Any]) -> dict[str, Any]:
+    """Persist operator scan profile (rules, TFs, universe cap)."""
+    if state.rule_engine_cfg is None or state.db is None:
+        raise HTTPException(503, "rule_engine_disabled")
+    from rule_engine.profile_store import RuleProfilePatch, save_patch
+    from rule_engine.registry import list_rules
+
+    known = {r.rule_id for r in list_rules()}
+    patch = RuleProfilePatch.model_validate(body)
+    if patch.rules_enabled is not None:
+        bad = [r for r in patch.rules_enabled if r not in known]
+        if bad:
+            raise HTTPException(400, f"unknown rule_id: {bad}")
+    if patch.timeframes is not None:
+        allowed = {"5m", "15m", "30m", "1h", "4h", "1d"}
+        bad_tf = [t for t in patch.timeframes if t.lower() not in allowed]
+        if bad_tf:
+            raise HTTPException(400, f"unsupported timeframe: {bad_tf}")
+    merged = await save_patch(state.db, state.rule_engine_cfg, patch)
+    state.rule_engine_cfg = merged
+    if state.scheduler is not None:
+        state.scheduler.rule_engine_cfg = merged
+    return await rules_profile()
+
+
+@app.post("/rules/outcomes/resolve")
+async def rules_outcomes_resolve(limit: int = 40) -> dict[str, Any]:
+    """Admin: forward-resolve open rule fires against subsequent bars."""
+    if state.db is None or state.client is None:
+        raise HTTPException(503, "scanner_not_ready")
+    from rule_engine.outcomes import resolve_pending_outcomes
+
+    return await resolve_pending_outcomes(state.db, state.client, limit=min(int(limit), 80))
+
+
+@app.get("/rules/stats")
+async def rules_stats() -> dict[str, Any]:
+    """Forward win/loss counts per rule (resolved outcomes)."""
+    if state.db is None:
+        raise HTTPException(503, "db_not_ready")
+    from rule_engine.forward_stats import decorate_outcome_rows
+
+    rows = decorate_outcome_rows(await state.db.rule_outcome_stats())
+    return {"places_orders": False, "rules": rows}
+
+
+@app.get("/rules/stream")
+async def rules_stream() -> StreamingResponse:
+    """SSE heartbeat of the newest rule fire id. Desk refreshes the feed on change."""
+    if state.db is None:
+        raise HTTPException(503, "db_not_ready")
+
+    async def events():
+        last = 0
+        while True:
+            if state.db is None:
+                break
+            rows = await state.db.recent_rule_fires(limit=1)
+            newest = int(rows[0]["id"]) if rows else 0
+            if newest != last:
+                last = newest
+                payload = json.dumps({"newest_id": newest, "places_orders": False})
+                yield f"data: {payload}\n\n"
+            else:
+                yield ": ping\n\n"
+            await asyncio.sleep(12)
+
+    return StreamingResponse(events(), media_type="text/event-stream")
+
+
+@app.get("/rules/feed")
+async def rules_feed(limit: int = 60) -> dict[str, Any]:
+    """Live fire log with graduation badges and card room_state."""
+    if state.db is None:
+        raise HTTPException(503, "db_not_ready")
+    from rule_engine.ledger import feed_room_state, graduation_status
+
+    rows = await state.db.recent_rule_fires(limit=min(int(limit), 200))
+    rule_ids = {str(r.get("rule_id") or "") for r in rows}
+    resolved_totals = {
+        rid: await state.db.count_rule_resolved_matches(rid) for rid in rule_ids if rid
+    }
+    enriched = []
+    for r in rows:
+        rid = str(r.get("rule_id") or "")
+        matches = resolved_totals.get(rid, 0)
+        outcome = r.get("outcome_status") or "OPEN"
+        enriched.append({
+            **r,
+            "rule_status": graduation_status(matches),
+            "room_state": feed_room_state(
+                stage=str(r.get("stage") or "triggered"),
+                outcome_status=str(outcome),
+            ),
+            "places_orders": False,
+        })
+    return {
+        "places_orders": False,
+        "count": len(enriched),
+        "rows": enriched,
+        "note": "Graduation from resolved forward matches (WIN+LOSS). NEW<5, TRIAL<10.",
+    }
+
+
 @app.get("/agents/briefing")
 async def agents_briefing() -> dict[str, Any]:
-    """Six read-only specialist agents. Isolated failures. Never orders.
+    """Eight read-only specialist agents. Isolated failures. Never orders.
     Analysis agent here is armed/not only — it does not call OpenAI."""
     if state.db is None:
         raise HTTPException(503, "db_not_ready")
+    from rule_engine.forward_stats import decorate_outcome_rows
+
     signals = await state.db.recent_signals(limit=50)
     radar = None
     allocation = None
@@ -634,11 +873,15 @@ async def agents_briefing() -> dict[str, Any]:
             radar = state.scheduler.last_radar.as_dict()
         if state.scheduler.last_allocation is not None:
             allocation = state.scheduler.last_allocation.as_dict()
+    rule_stats = decorate_outcome_rows(await state.db.rule_outcome_stats())
+    flow_rows = await state.db.latest_flow_snapshots("4h", limit=12)
     return await run_briefing(
         signals=signals,
         radar=radar,
         allocation=allocation,
         db_path=Path(state.db.path),
+        rule_stats=rule_stats,
+        flow_rows=flow_rows,
     )
 
 
@@ -739,6 +982,39 @@ async def get_charts_price(
     payload["bars"] = bars_payload(df)
     payload["trades"] = align_trades(payload["bars"], payload["trades"], chart_tf=tf)
     return payload
+
+
+@app.get("/charts/rule")
+async def get_charts_rule(
+    symbol: str,
+    timeframe: str = "5m",
+    limit: int = 200,
+    entry: float | None = None,
+    stop: float | None = None,
+    take_profit: float | None = None,
+) -> dict[str, Any]:
+    """Terminal chart: OHLC + EMA20/50 for rule review. Not TradingView."""
+    from charts import rule_chart_payload
+
+    if state.client is None:
+        raise HTTPException(503, "scanner_not_ready")
+    sym = (symbol or "").upper().replace("-", "").replace(".P", "")
+    tf = (timeframe or "5m").lower()
+    if tf not in ALLOWED_CHART_TFS:
+        raise HTTPException(400, "bad_timeframe")
+    lim = max(40, min(400, limit))
+    df = await state.client.fetch_klines(sym, tf, limit=lim)
+    levels = {}
+    if entry is not None:
+        levels["entry"] = entry
+    if stop is not None:
+        levels["stop"] = stop
+    if take_profit is not None:
+        levels["take_profit"] = take_profit
+    body = rule_chart_payload(df, levels=levels)
+    body["symbol"] = sym
+    body["timeframe"] = tf
+    return body
 
 
 @app.post("/paper/sync")

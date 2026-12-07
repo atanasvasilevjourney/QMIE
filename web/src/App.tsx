@@ -20,6 +20,7 @@ import { GuidePanel } from './components/GuidePanel'
 import { ChartsPanel } from './components/ChartsPanel'
 import { ScreensPanel } from './components/ScreensPanel'
 import { LevierPanel } from './components/LevierPanel'
+import { RulesPanel } from './components/RulesPanel'
 import { DeskShell, DeskSidebar } from './components/layout/DeskShell'
 import { PageHeader } from './components/layout/ModuleCard'
 
@@ -404,6 +405,24 @@ export default function App() {
                 onDone={() => void desk.refresh()}
                 onViewChart={goChart}
               />
+            </motion.div>
+          )}
+
+          {tab === 'rules' && (
+            <motion.div
+              key="rules"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.22 }}
+            >
+              <PageHeader
+                kicker="Rule engine"
+                title="Terminal"
+                highlight="scanner"
+                lede="Tickdeck-style catalogue + live feed + chart. Choose strategy and timeframe; API scans top-volume perps on bar close."
+              />
+              <RulesPanel onChart={goChart} />
             </motion.div>
           )}
 
