@@ -859,10 +859,12 @@ async def rules_feed(limit: int = 60) -> dict[str, Any]:
 
 @app.get("/agents/briefing")
 async def agents_briefing() -> dict[str, Any]:
-    """Six read-only specialist agents. Isolated failures. Never orders.
+    """Eight read-only specialist agents. Isolated failures. Never orders.
     Analysis agent here is armed/not only — it does not call OpenAI."""
     if state.db is None:
         raise HTTPException(503, "db_not_ready")
+    from rule_engine.forward_stats import decorate_outcome_rows
+
     signals = await state.db.recent_signals(limit=50)
     radar = None
     allocation = None
@@ -871,11 +873,15 @@ async def agents_briefing() -> dict[str, Any]:
             radar = state.scheduler.last_radar.as_dict()
         if state.scheduler.last_allocation is not None:
             allocation = state.scheduler.last_allocation.as_dict()
+    rule_stats = decorate_outcome_rows(await state.db.rule_outcome_stats())
+    flow_rows = await state.db.latest_flow_snapshots("4h", limit=12)
     return await run_briefing(
         signals=signals,
         radar=radar,
         allocation=allocation,
         db_path=Path(state.db.path),
+        rule_stats=rule_stats,
+        flow_rows=flow_rows,
     )
 
 

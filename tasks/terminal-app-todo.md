@@ -35,6 +35,7 @@ Master plan: `docs/qmie-terminal-app-development-plan.md`
 - [x] Universe cap 120 in `rule_engine_v1.yaml`
 - [x] Desk forward-record panel (`GET /rules/stats`)
 - [x] `python -m rule_engine.backtest` walk-forward on CSV or Vision cache
+- [x] Briefing agents: terminal + flow, isolated from scanner (33 briefing/desk tests)
 
 ## Phase 3 — HL + alerts
 - [ ] HL read-only ingest worker
