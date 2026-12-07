@@ -33,7 +33,8 @@ Master plan: `docs/qmie-terminal-app-development-plan.md`
 - [x] `flow_snapshots` on 4h close; Flow screener reads cache when present
 - [x] `GET /rules/stream` (SSE) + desk EventSource refresh
 - [x] Universe cap 120 in `rule_engine_v1.yaml`
-- [x] Desk forward-record panel (`GET /rules/stats`) — Vision backtest CLI still open
+- [x] Desk forward-record panel (`GET /rules/stats`)
+- [x] `python -m rule_engine.backtest` walk-forward on CSV or Vision cache
 
 ## Phase 3 — HL + alerts
 - [ ] HL read-only ingest worker
