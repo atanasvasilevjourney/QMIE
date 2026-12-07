@@ -113,6 +113,24 @@ CREATE TABLE IF NOT EXISTS rule_fires (
 CREATE INDEX IF NOT EXISTS ix_rule_fires_time ON rule_fires(fired_at DESC);
 CREATE INDEX IF NOT EXISTS ix_rule_fires_rule ON rule_fires(rule_id, fired_at DESC);
 
+CREATE TABLE IF NOT EXISTS rule_outcomes (
+    fire_id       INTEGER PRIMARY KEY,
+    rule_id       TEXT NOT NULL,
+    status        TEXT NOT NULL DEFAULT 'OPEN',
+    exit_reason   TEXT,
+    exit_price    REAL,
+    exit_bar_ts   INTEGER,
+    resolved_at   TEXT,
+    FOREIGN KEY (fire_id) REFERENCES rule_fires(id)
+);
+CREATE INDEX IF NOT EXISTS ix_rule_outcomes_rule ON rule_outcomes(rule_id, status);
+
+CREATE TABLE IF NOT EXISTS rule_scan_profile (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    updated_at TEXT NOT NULL,
+    payload    TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS levier_gainer_stats (
     symbol          TEXT NOT NULL,
     gainer_day      TEXT NOT NULL,
@@ -271,12 +289,104 @@ class Database:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 """
-                SELECT * FROM rule_fires
-                ORDER BY id DESC LIMIT ?
+                SELECT f.*, o.status AS outcome_status, o.exit_reason, o.exit_price,
+                       o.exit_bar_ts, o.resolved_at AS outcome_resolved_at
+                FROM rule_fires f
+                LEFT JOIN rule_outcomes o ON o.fire_id = f.id
+                ORDER BY f.id DESC LIMIT ?
                 """,
                 (limit,),
             ) as cur:
                 return [dict(r) for r in await cur.fetchall()]
+
+    async def count_rule_resolved_matches(self, rule_id: str) -> int:
+        async with aiosqlite.connect(self.path) as db:
+            async with db.execute(
+                """
+                SELECT COUNT(*) FROM rule_outcomes
+                WHERE rule_id = ? AND status IN ('WIN', 'LOSS')
+                """,
+                (rule_id,),
+            ) as cur:
+                row = await cur.fetchone()
+                return int(row[0]) if row else 0
+
+    async def upsert_rule_outcome_open(self, *, fire_id: int, rule_id: str) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                """
+                INSERT OR IGNORE INTO rule_outcomes (fire_id, rule_id, status)
+                VALUES (?, ?, 'OPEN')
+                """,
+                (fire_id, rule_id),
+            )
+            await db.commit()
+
+    async def resolve_rule_outcome(
+        self,
+        *,
+        fire_id: int,
+        status: str,
+        exit_reason: str,
+        exit_price: float,
+        exit_bar_ts: int,
+    ) -> None:
+        now = _now()
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                """
+                UPDATE rule_outcomes
+                SET status = ?, exit_reason = ?, exit_price = ?, exit_bar_ts = ?,
+                    resolved_at = ?
+                WHERE fire_id = ? AND status = 'OPEN'
+                """,
+                (status, exit_reason, exit_price, exit_bar_ts, now, fire_id),
+            )
+            await db.commit()
+
+    async def open_rule_fires_for_outcomes(self, *, limit: int = 40) -> list[dict[str, Any]]:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                """
+                SELECT f.*
+                FROM rule_fires f
+                LEFT JOIN rule_outcomes o ON o.fire_id = f.id
+                WHERE o.fire_id IS NULL OR o.status = 'OPEN'
+                ORDER BY f.id ASC
+                LIMIT ?
+                """,
+                (limit,),
+            ) as cur:
+                return [dict(r) for r in await cur.fetchall()]
+
+    async def get_rule_scan_profile(self) -> dict[str, Any] | None:
+        async with aiosqlite.connect(self.path) as db:
+            async with db.execute(
+                "SELECT payload FROM rule_scan_profile WHERE id = 1",
+            ) as cur:
+                row = await cur.fetchone()
+        if not row:
+            return None
+        try:
+            return json.loads(row[0])
+        except (TypeError, json.JSONDecodeError):
+            return None
+
+    async def save_rule_scan_profile(self, payload: dict[str, Any]) -> None:
+        now = _now()
+        raw = json.dumps(payload)
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                """
+                INSERT INTO rule_scan_profile (id, updated_at, payload)
+                VALUES (1, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at,
+                    payload = excluded.payload
+                """,
+                (now, raw),
+            )
+            await db.commit()
 
     # ─── LeveriScan persistence ───────────────────────────────────────────────
     async def insert_levier_snapshot(self, payload_json: str) -> int:

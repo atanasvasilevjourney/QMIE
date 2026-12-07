@@ -605,6 +605,19 @@ class ScannerScheduler:
         self.stats["last_rule_engine_at"] = int(time.time())
         if ing.get("notified"):
             self.stats["alerts_dispatched"] += int(ing["notified"])
+        if db is not None and rows:
+            try:
+                from rule_engine.outcomes import resolve_pending_outcomes
+
+                outcome_stats = await resolve_pending_outcomes(
+                    db, self.client, limit=32,
+                )
+                self.stats["rule_outcomes_resolved"] = (
+                    int(self.stats.get("rule_outcomes_resolved") or 0)
+                    + int(outcome_stats.get("resolved") or 0)
+                )
+            except Exception:
+                logger.exception("rule outcomes resolve failed (non-fatal)")
         logger.info(
             "Rule engine pass tf=%s scanned=%s hits=%d new_fires=%d",
             timeframe,

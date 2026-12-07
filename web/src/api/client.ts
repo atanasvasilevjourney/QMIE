@@ -151,6 +151,8 @@ export const api = {
   rulesFeed: (limit = 40) =>
     getJson<import('../types').RuleFeedResponse>(`/rules/feed?limit=${limit}`),
   rulesProfile: () => getJson<import('../types').RuleScanProfile>('/rules/profile'),
+  rulesProfilePatch: (body: Partial<import('../types').RuleScanProfile>) =>
+    sendJson<import('../types').RuleScanProfile>('/rules/profile', 'PATCH', body),
   chartsRule: (
     symbol: string,
     timeframe: string,

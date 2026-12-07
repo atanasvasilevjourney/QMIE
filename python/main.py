@@ -210,7 +210,10 @@ async def lifespan(app: FastAPI):
             from rule_engine.config import load_rule_engine_config
 
             rp = Path(__file__).resolve().parent / s.rule_engine_config_path
-            rule_engine_cfg = load_rule_engine_config(rp)
+            yaml_cfg = load_rule_engine_config(rp)
+            from rule_engine.profile_store import load_merged_config
+
+            rule_engine_cfg = await load_merged_config(db, yaml_cfg)
             logger.info("Rule engine enabled (config=%s)", rp.name)
         except Exception:
             logger.exception("Rule engine config failed; /rules/screener disabled")
@@ -709,10 +712,11 @@ async def rules_screener(
 
 @app.get("/rules/profile")
 async def rules_profile() -> dict[str, Any]:
-    """Active scan profile (YAML). Desk uses this for strategy/universe picker."""
+    """Active scan profile (YAML + optional DB override)."""
     if state.rule_engine_cfg is None:
         raise HTTPException(503, "rule_engine_disabled")
     cfg = state.rule_engine_cfg
+    override = await state.db.get_rule_scan_profile() if state.db else None
     return {
         "places_orders": False,
         "name": cfg.name,
@@ -720,6 +724,7 @@ async def rules_profile() -> dict[str, Any]:
         "rules_enabled": cfg.rules_enabled,
         "max_symbols_per_pass": cfg.universe.max_symbols_per_pass,
         "min_quote_vol_24h_usdt": cfg.universe.min_quote_vol_24h_usdt,
+        "persisted_override": override is not None,
         "live_scan": bool(
             state.settings
             and state.settings.rule_engine_live_scan
@@ -730,32 +735,73 @@ async def rules_profile() -> dict[str, Any]:
     }
 
 
+@app.patch("/rules/profile")
+async def rules_profile_patch(body: dict[str, Any]) -> dict[str, Any]:
+    """Persist operator scan profile (rules, TFs, universe cap)."""
+    if state.rule_engine_cfg is None or state.db is None:
+        raise HTTPException(503, "rule_engine_disabled")
+    from rule_engine.profile_store import RuleProfilePatch, save_patch
+    from rule_engine.registry import list_rules
+
+    known = {r.rule_id for r in list_rules()}
+    patch = RuleProfilePatch.model_validate(body)
+    if patch.rules_enabled is not None:
+        bad = [r for r in patch.rules_enabled if r not in known]
+        if bad:
+            raise HTTPException(400, f"unknown rule_id: {bad}")
+    if patch.timeframes is not None:
+        allowed = {"5m", "15m", "30m", "1h", "4h", "1d"}
+        bad_tf = [t for t in patch.timeframes if t.lower() not in allowed]
+        if bad_tf:
+            raise HTTPException(400, f"unsupported timeframe: {bad_tf}")
+    merged = await save_patch(state.db, state.rule_engine_cfg, patch)
+    state.rule_engine_cfg = merged
+    if state.scheduler is not None:
+        state.scheduler.rule_engine_cfg = merged
+    return await rules_profile()
+
+
+@app.post("/rules/outcomes/resolve")
+async def rules_outcomes_resolve(limit: int = 40) -> dict[str, Any]:
+    """Admin: forward-resolve open rule fires against subsequent bars."""
+    if state.db is None or state.client is None:
+        raise HTTPException(503, "scanner_not_ready")
+    from rule_engine.outcomes import resolve_pending_outcomes
+
+    return await resolve_pending_outcomes(state.db, state.client, limit=min(int(limit), 80))
+
+
 @app.get("/rules/feed")
 async def rules_feed(limit: int = 60) -> dict[str, Any]:
-    """Tickdeck-style live fire log with graduation badges per rule."""
+    """Live fire log with graduation badges and card room_state."""
     if state.db is None:
         raise HTTPException(503, "db_not_ready")
-    from rule_engine.ledger import graduation_status
+    from rule_engine.ledger import feed_room_state, graduation_status
 
     rows = await state.db.recent_rule_fires(limit=min(int(limit), 200))
     rule_ids = {str(r.get("rule_id") or "") for r in rows}
-    totals = {
-        rid: await state.db.count_rule_fires(rid) for rid in rule_ids if rid
+    resolved_totals = {
+        rid: await state.db.count_rule_resolved_matches(rid) for rid in rule_ids if rid
     }
     enriched = []
     for r in rows:
         rid = str(r.get("rule_id") or "")
-        total = totals.get(rid, 0)
+        matches = resolved_totals.get(rid, 0)
+        outcome = r.get("outcome_status") or "OPEN"
         enriched.append({
             **r,
-            "rule_status": graduation_status(total),
+            "rule_status": graduation_status(matches),
+            "room_state": feed_room_state(
+                stage=str(r.get("stage") or "triggered"),
+                outcome_status=str(outcome),
+            ),
             "places_orders": False,
         })
     return {
         "places_orders": False,
         "count": len(enriched),
         "rows": enriched,
-        "note": "NEW<5 fires, TRIAL<10 per rule (forward outcomes upgrade next).",
+        "note": "Graduation from resolved forward matches (WIN+LOSS). NEW<5, TRIAL<10.",
     }
 
 

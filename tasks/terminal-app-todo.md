@@ -9,20 +9,20 @@ Master plan: `docs/qmie-terminal-app-development-plan.md`
 - [x] `rule_fires` ledger + `GET /rules/feed`
 - [x] Bar-close `_rule_engine_pass` + config flags
 - [x] `GET /flow/orderflow/{symbol}` (OI, delta, CVD, liq bands)
-- [ ] `rule_outcomes` table + bar-forward SL/TP job
-- [ ] Graduation: NEW/TRIAL/GRADUATED from **outcomes**, not fire count
-- [ ] `PATCH /rules/profile` (enabled rules, TFs, max_symbols)
-- [ ] `docs/deployment.md` — Terminal env section
+- [x] `rule_outcomes` table + bar-forward SL/TP job
+- [x] Graduation: NEW/TRIAL/GRADUATED from **outcomes**, not fire count
+- [x] `PATCH /rules/profile` (enabled rules, TFs, max_symbols)
+- [x] `docs/deployment.md` — Terminal env section
 - [ ] Per-rule backtest CLI (Phase 2 gate)
 
 ### Desk UI
 - [x] Terminal tab + RulesPanel (catalogue, screener, feed)
 - [x] `lightweight-charts` + `/charts/rule`
 - [x] Flow Review orderflow block (CVD + liq bands)
-- [ ] Feed **card grid** (LIVE / WAIT / closed)
-- [ ] Detail rail (catalogue 4 questions + levels)
-- [ ] Scan profile UI wired to `PATCH /rules/profile`
-- [ ] Rule WAIT vs TRIGGERED in screener rows
+- [x] Feed **card grid** (LIVE / WAIT / closed)
+- [x] Detail rail (catalogue 4 questions + levels)
+- [x] Scan profile UI wired to `PATCH /rules/profile`
+- [x] Rule stage column in screener (WAIT engine path when rules emit watch)
 
 ### Quality
 - [x] `tests/test_rule_engine.py`, `test_flow_orderflow.py`

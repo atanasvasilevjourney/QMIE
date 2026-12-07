@@ -316,10 +316,15 @@ export type RuleFeedRow = {
   symbol: string
   side: string
   timeframe: string
+  stage?: string
   signal_price?: number
   stop_loss?: number | null
   take_profit?: number | null
   rule_status?: 'NEW' | 'TRIAL' | 'GRADUATED'
+  room_state?: 'LIVE' | 'WAIT' | 'CLOSED_WIN' | 'CLOSED_LOSS'
+  outcome_status?: string
+  exit_reason?: string | null
+  exit_price?: number | null
 }
 
 export type RuleFeedResponse = {
@@ -335,6 +340,8 @@ export type RuleScanProfile = {
   timeframes: string[]
   rules_enabled: string[]
   max_symbols_per_pass: number
+  min_quote_vol_24h_usdt?: number
+  persisted_override?: boolean
   live_scan: boolean
   notify: boolean
 }

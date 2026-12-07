@@ -11,13 +11,26 @@ def rule_idempotency_key(sig: RuleSignal) -> str:
     return f"rule|{sig.rule_id}|{sig.symbol}|{sig.timeframe}|{sig.bar_close_ts}"
 
 
-def graduation_status(live_fire_count: int) -> str:
-    """Approximate tickdeck badges until outcome matches exist."""
-    if live_fire_count < 5:
+def graduation_status(resolved_match_count: int) -> str:
+    """Tickdeck-style badges from forward **resolved** matches (WIN+LOSS)."""
+    if resolved_match_count < 5:
         return "NEW"
-    if live_fire_count < 10:
+    if resolved_match_count < 10:
         return "TRIAL"
     return "GRADUATED"
+
+
+def feed_room_state(*, stage: str, outcome_status: str | None) -> str:
+    """SignalCortex-style card lane: WAIT | LIVE | CLOSED_WIN | CLOSED_LOSS."""
+    st = (stage or "triggered").lower()
+    if st == "watch":
+        return "WAIT"
+    oc = (outcome_status or "OPEN").upper()
+    if oc == "WIN":
+        return "CLOSED_WIN"
+    if oc == "LOSS":
+        return "CLOSED_LOSS"
+    return "LIVE"
 
 
 def fire_row(sig: RuleSignal) -> dict[str, Any]:

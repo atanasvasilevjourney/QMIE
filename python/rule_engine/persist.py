@@ -8,6 +8,7 @@ from db import Database
 from rule_engine.alert import rule_to_tvsignal
 from rule_engine.ledger import graduation_status, rule_idempotency_key
 from rule_engine.models import RuleSignal, RuleStage
+from rule_engine.outcomes import ensure_open_outcome
 from scanner.dispatcher import SignalDispatcher
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,8 @@ async def ingest_screener_rows(
     notified = 0
     for row in rows:
         sig = row_to_signal(row)
+        if sig.stage != RuleStage.TRIGGERED:
+            continue
         key = rule_idempotency_key(sig)
         rid, ok = await db.insert_rule_fire(
             idempotency_key=key,
@@ -57,9 +60,11 @@ async def ingest_screener_rows(
         if not ok:
             continue
         inserted += 1
+        if rid:
+            await ensure_open_outcome(db, rid, sig.rule_id)
         if not notify or dispatcher is None:
             continue
-        n = await db.count_rule_fires(sig.rule_id)
+        n = await db.count_rule_resolved_matches(sig.rule_id)
         status = graduation_status(n)
         if notify_graduated_only and status != "GRADUATED":
             continue

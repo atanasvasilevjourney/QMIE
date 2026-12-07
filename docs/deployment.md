@@ -98,6 +98,19 @@ Minimum for Discord alerts:
 
 Optional: `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`, `SCAN_MIN_ALERT_GRADE`, `W_*` (sum ~100), `SIG_MIN_ADX`, `SIG_FUNDING_RATE_THRESHOLD`, `SIG_MAX_SIGNALS_PER_SYMBOL_PER_DAY`.
 
+### Terminal / rule engine (Render)
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `RULE_ENGINE_ENABLED` | `true` | `GET /rules/*` + bar-close rule passes |
+| `RULE_ENGINE_CONFIG_PATH` | `configs/rule_engine_v1.yaml` | Built-in rules + scan TFs |
+| `RULE_ENGINE_LIVE_SCAN` | `true` | Scheduler `_rule_engine_pass` on bar close |
+| `RULE_ENGINE_NOTIFY` | `false` | Discord/Telegram for **graduated** `RULE-*` only |
+
+Desk **Terminal** tab calls `/rules/profile` (GET/PATCH), `/rules/feed`, `/rules/screener`, `/charts/rule`, `/flow/orderflow/{symbol}`. Vercel proxies those paths to Render via `vercel.json` — do not point `VITE_QMIE_API` at Vercel for scanning.
+
+Forward outcomes resolve after each rule pass (and via `POST /rules/outcomes/resolve`). Graduation uses **resolved** WIN+LOSS counts in SQLite (`rule_outcomes`), not raw fire volume.
+
 ## 2. Run
 
 ```bash
