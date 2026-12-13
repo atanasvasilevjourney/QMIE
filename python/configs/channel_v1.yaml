@@ -10,6 +10,7 @@ features:
 
 breakout:
   ma_filter: true
+  cross_only: true   # fire only on first close outside Donchian (not every bar outside)
   require_compression: false
   max_width_atr: 4.0   # prior bar Donchian width / ATR (when require_compression)
 

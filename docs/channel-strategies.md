@@ -7,7 +7,7 @@
 
 | Mode | Rule (closed bar) |
 |------|-------------------|
-| **Breakout** | Close above prior Donchian high (long) or below prior low (short). Optional EMA50 trend filter. |
+| **Breakout** | Close crosses above prior Donchian high (long) or below prior low (short); `cross_only` skips bars that were already outside. Optional EMA50 trend filter. |
 | **Mean reversion** | Prior bar stretched from EMA by `stretch_atr` × ATR; current bar reverts toward EMA. |
 
 Stops/targets use ATR multiples and Donchian bands (`configs/channel_v1.yaml`).
