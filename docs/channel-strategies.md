@@ -1,0 +1,32 @@
+# Channel strategies (Donchian + EMA + ATR)
+
+Signal-only adjunct to the TEMA scanner. **Does not change** `compute_signal` or Pine `W_*`.
+
+## Modes
+
+| Mode | Rule (closed bar) |
+|------|-------------------|
+| **Breakout** | Close above prior Donchian high (long) or below prior low (short). Optional EMA50 trend filter. |
+| **Mean reversion** | Prior bar stretched from EMA by `stretch_atr` × ATR; current bar reverts toward EMA. |
+
+Stops/targets use ATR multiples and Donchian bands (`configs/channel_v1.yaml`).
+
+## Timeframes
+
+Scheduler runs independently per bar close: **15m, 1h, 4h, 1d** (configurable).
+
+## Env
+
+```bash
+CHANNEL_ENABLED=true
+CHANNEL_NOTIFY=true
+CHANNEL_TIMEFRAMES=15m,1h,4h,1d
+CHANNEL_MODES=breakout,mean_reversion
+```
+
+## API
+
+- `GET /channel/candidates` — last scan rows
+- `POST /channel/once?tf=4h&notify=false` — admin pass
+
+Alerts use strategies `QMIE-ChannelBreakout-{tf}` and `QMIE-ChannelMR-{tf}`. Desk OPS table: **Channel (Donchian + ATR)**.

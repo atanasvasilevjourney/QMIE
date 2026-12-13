@@ -18,6 +18,8 @@ Endpoints:
   POST /radar/once            admin: force an immediate daily radar pass
   GET  /longvol/candidates    last 15m long-vol scan (gates + features)
   POST /longvol/once          admin: force one long-vol pass (alerts if enabled)
+  GET  /channel/candidates    last channel scan rows (all TFs)
+  POST /channel/once          admin: force channel pass (?tf=4h, notify)
   GET  /levier/leaderboard    30m tape leaderboard (#LevierScan-style)
   POST /levier/once           admin: force one LeveriScan pass
   GET  /agents/briefing       six specialist agents in parallel (read-only)
@@ -200,6 +202,18 @@ async def lifespan(app: FastAPI):
             logger.exception("LevierScan config failed; disabled")
             levier_cfg = None
 
+    channel_cfg = None
+    if s.channel_enabled:
+        try:
+            from channel.config import load_channel_config
+
+            ch_path = Path(__file__).resolve().parent / s.channel_config_path
+            channel_cfg = load_channel_config(ch_path)
+            logger.info("Channel strategies enabled (config=%s)", ch_path.name)
+        except Exception:
+            logger.exception("Channel config failed; module disabled")
+            channel_cfg = None
+
     long_vol_cfg = None
     if s.long_vol_enabled:
         try:
@@ -273,6 +287,12 @@ async def lifespan(app: FastAPI):
         levier_notify=s.levier_notify,
         levier_cfg=levier_cfg,
         levier_kline_limit=s.levier_kline_limit,
+        channel_enabled=s.channel_enabled and channel_cfg is not None,
+        channel_notify=s.channel_notify,
+        channel_cfg=channel_cfg,
+        channel_timeframes=s.channel_timeframes_list,
+        channel_modes=tuple(s.channel_modes_list),
+        channel_kline_limit=s.channel_kline_limit,
     )
     await scheduler.start()
     state.scheduler = scheduler
@@ -573,6 +593,58 @@ async def longvol_once(notify: bool | None = None) -> dict[str, Any]:
         "notified": prev if notify is None else notify,
         "candidates": len(state.scheduler.last_long_vol or []),
         "alerts": state.scheduler.stats.get("long_vol_alerts"),
+    }
+
+
+@app.get("/channel/candidates")
+async def channel_candidates(timeframe: str | None = None) -> dict[str, Any]:
+    """Last channel scan rows (Donchian + ATR breakout / mean reversion)."""
+    if state.scheduler is None:
+        raise HTTPException(503, "scanner_not_ready")
+    rows = list(state.scheduler.last_channel or [])
+    if timeframe:
+        tf = timeframe.strip().lower()
+        rows = [r for r in rows if (r.get("timeframe") or "").lower() == tf]
+    return {
+        "enabled": state.scheduler.channel_enabled,
+        "timeframes": state.scheduler.channel_timeframes,
+        "modes": list(state.scheduler.channel_modes),
+        "count": len(rows),
+        "stats": {
+            "channel_passes": state.scheduler.stats.get("channel_passes"),
+            "channel_alerts": state.scheduler.stats.get("channel_alerts"),
+            "last_channel_at": state.scheduler.stats.get("last_channel_at"),
+        },
+        "candidates": rows,
+    }
+
+
+@app.post("/channel/once")
+async def channel_once(
+    tf: str = "4h",
+    notify: bool | None = None,
+) -> dict[str, Any]:
+    """Admin: force one channel pass for a timeframe (15m, 1h, 4h, 1d)."""
+    if state.scheduler is None:
+        raise HTTPException(503, "scanner_not_ready")
+    if not state.scheduler.channel_enabled:
+        raise HTTPException(400, "channel_disabled")
+    tfl = tf.strip().lower()
+    if tfl not in state.scheduler.channel_timeframes:
+        raise HTTPException(400, f"timeframe_not_enabled: {tfl}")
+    prev = state.scheduler.channel_notify
+    if notify is not None:
+        state.scheduler.channel_notify = notify
+    try:
+        await state.scheduler._channel_pass(tfl)
+    finally:
+        state.scheduler.channel_notify = prev
+    return {
+        "ok": True,
+        "timeframe": tfl,
+        "notified": prev if notify is None else notify,
+        "setups": len(state.scheduler.last_channel or []),
+        "channel_alerts": state.scheduler.stats.get("channel_alerts"),
     }
 
 
