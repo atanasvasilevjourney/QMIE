@@ -25,12 +25,27 @@ function isExpansion(s: SignalRow) {
 }
 
 function isBreakout(s: SignalRow) {
-  if (isExit(s) || isExpansion(s)) return false
+  if (isExit(s) || isExpansion(s) || isChannel(s)) return false
   return (
     (s.strategy || '').includes('DailyBreakout') ||
     s.setup_type === 'breakout' ||
     (s.reason || '').includes('trend_start')
   )
+}
+
+function isChannel(s: SignalRow) {
+  if (isExit(s)) return false
+  const strat = (s.strategy || '').toLowerCase()
+  const setup = (s.setup_type || '').toLowerCase()
+  return strat.includes('channel') || setup.startsWith('channel_')
+}
+
+function channelMode(s: SignalRow): string {
+  const setup = (s.setup_type || '').toLowerCase()
+  if (setup === 'channel_mr') return 'MR'
+  if (setup === 'channel_breakout') return 'Breakout'
+  if ((s.reason || '').includes('channel_mr')) return 'MR'
+  return 'Breakout'
 }
 
 function breakoutKind(s: SignalRow): 'coil' | 'flip' | 'both' | null {
@@ -70,13 +85,13 @@ function chartTimeframe(s: SignalRow): string | undefined {
 }
 
 function isTemaBuy(s: SignalRow) {
-  if (isBreakout(s) || isExpansion(s) || isExit(s)) return false
+  if (isBreakout(s) || isExpansion(s) || isExit(s) || isChannel(s)) return false
   const grade = s.grade || ''
   return (s.side || '').toUpperCase() === 'BUY' && (grade === 'A' || grade === 'A+')
 }
 
 function isTema(s: SignalRow) {
-  if (isBreakout(s) || isExpansion(s) || isExit(s) || isTemaBuy(s)) return false
+  if (isBreakout(s) || isExpansion(s) || isExit(s) || isTemaBuy(s) || isChannel(s)) return false
   const strat = (s.strategy || '').toLowerCase()
   return strat.includes('scanner') || strat.includes('qmie') || Boolean(s.grade)
 }
@@ -92,16 +107,18 @@ export function SignalsPanel({
   onSelect: (s: SignalRow) => void
   onChart?: (symbol: string, timeframe?: string) => void
 }) {
-  const { temaBuy, tema, expansion, breakout, exits, other } = useMemo(() => {
+  const { temaBuy, tema, expansion, breakout, channel, exits, other } = useMemo(() => {
     const temaBuy: SignalRow[] = []
     const tema: SignalRow[] = []
     const expansion: SignalRow[] = []
     const breakout: SignalRow[] = []
+    const channel: SignalRow[] = []
     const exits: SignalRow[] = []
     const other: SignalRow[] = []
     for (const s of signals) {
       if (isExit(s)) exits.push(s)
       else if (isExpansion(s)) expansion.push(s)
+      else if (isChannel(s)) channel.push(s)
       else if (isBreakout(s)) breakout.push(s)
       else if (isTemaBuy(s)) temaBuy.push(s)
       else if (isTema(s)) tema.push(s)
@@ -111,7 +128,8 @@ export function SignalsPanel({
       const tf = (t: SignalRow) => (t.timeframe || '').toLowerCase() === '4h' ? 1 : 0
       return tf(b) - tf(a)
     })
-    return { temaBuy, tema, expansion, breakout, exits, other }
+    channel.sort((a, b) => (a.timeframe || '').localeCompare(b.timeframe || ''))
+    return { temaBuy, tema, expansion, breakout, channel, exits, other }
   }, [signals])
   const expansionSyms = useMemo(
     () => new Set(expansion.filter((s) => (s.side || '').toUpperCase() === 'BUY').map((s) => s.symbol)),
@@ -149,6 +167,17 @@ export function SignalsPanel({
         onSelect={onSelect}
         onChart={onChart}
         empty="No other TEMA alerts"
+        expansionSyms={expansionSyms}
+      />
+      <StrategyTable
+        title="Channel (Donchian + ATR)"
+        subtitle="Multi-TF breakout or mean reversion vs EMA50 · closed bar · ATR SL/TP · signal-only"
+        rows={channel}
+        selectedId={selectedId}
+        onSelect={onSelect}
+        onChart={onChart}
+        empty="No channel setups yet — enable CHANNEL_* in API env"
+        accent="cyan"
         expansionSyms={expansionSyms}
       />
       <StrategyTable
@@ -257,6 +286,7 @@ function SignalCard({
   const buy = (s.side || '').toUpperCase() === 'BUY'
   const expansion = isExpansion(s)
   const breakout = isBreakout(s) || expansion
+  const channel = isChannel(s)
   const exit = isExit(s)
   const pnl = s.pnl
   const pnlTone = pnl == null ? 'text-muted' : pnl > 0 ? 'text-lime' : 'text-magenta'
@@ -285,7 +315,9 @@ function SignalCard({
             <span className={`font-mono text-sm ${exit ? pnlTone : buy ? 'text-lime' : 'text-magenta'}`}>
               {exit
                 ? `Exit · PnL ${pnl ?? '—'}${s.realized_r != null ? ` · R ${s.realized_r}` : ''}`
-                : breakout
+                : channel
+                  ? `Channel ${channelMode(s)} · ${(s.timeframe || '').toUpperCase() || '—'}`
+                  : breakout
                   ? breakoutLabel
                   : `${s.side || '—'} · ${s.grade || '—'}`}
             </span>

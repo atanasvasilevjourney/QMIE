@@ -155,6 +155,14 @@ class Settings(BaseSettings):
     # Live scanner uses shorter width-percentile lookback (Vision backtest uses YAML).
     long_vol_width_lookback_1h: int = 168
 
+    # ─── Channel strategies (Donchian + EMA + ATR; multi-TF) ────────────
+    channel_enabled: bool = True
+    channel_notify: bool = True
+    channel_config_path: str = "configs/channel_v1.yaml"
+    channel_timeframes: str = "15m,1h,4h,1d"
+    channel_modes: str = "breakout,mean_reversion"
+    channel_kline_limit: int = 300
+
     # ─── LeveriScan-style 30m tape (leaderboard + CryptoGainers watch) ───
     levier_scan_enabled: bool = False
     levier_notify: bool = True
@@ -178,6 +186,14 @@ class Settings(BaseSettings):
     @property
     def timeframes_list(self) -> list[str]:
         return [t.strip().lower() for t in self.scan_timeframes.split(",") if t.strip()]
+
+    @property
+    def channel_timeframes_list(self) -> list[str]:
+        return [t.strip().lower() for t in self.channel_timeframes.split(",") if t.strip()]
+
+    @property
+    def channel_modes_list(self) -> list[str]:
+        return [m.strip().lower() for m in self.channel_modes.split(",") if m.strip()]
 
     @property
     def htf_map(self) -> dict[str, str]:

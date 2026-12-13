@@ -96,6 +96,12 @@ class ScannerScheduler:
         levier_notify: bool = True,
         levier_cfg: object | None = None,
         levier_kline_limit: int = 120,
+        channel_enabled: bool = False,
+        channel_notify: bool = True,
+        channel_cfg: object | None = None,
+        channel_timeframes: list[str] | None = None,
+        channel_modes: tuple[str, ...] = ("breakout", "mean_reversion"),
+        channel_kline_limit: int = 300,
     ):
         self.client = client
         self.universe = universe
@@ -154,6 +160,15 @@ class ScannerScheduler:
         self._levier_prev_top: set[str] = set()
         self.last_levier: dict = {}
 
+        self.channel_enabled = channel_enabled and channel_cfg is not None
+        self.channel_notify = channel_notify
+        self.channel_cfg = channel_cfg
+        self.channel_timeframes = [t.lower() for t in (channel_timeframes or [])]
+        self.channel_modes = tuple(m.lower() for m in channel_modes)
+        self.channel_kline_limit = max(80, channel_kline_limit)
+        self._last_channel_seen: dict[str, int] = {}
+        self.last_channel: list[dict] = []
+
         # Stats exposed via /health
         self.stats = {
             "passes": 0,
@@ -169,6 +184,9 @@ class ScannerScheduler:
             "levier_passes": 0,
             "levier_alerts": 0,
             "last_levier_at": None,
+            "channel_passes": 0,
+            "channel_alerts": 0,
+            "last_channel_at": None,
         }
 
     # ─── Lifecycle ───────────────────────────────────────────────────────
@@ -184,6 +202,9 @@ class ScannerScheduler:
             self._last_long_vol_seen = _last_close_ts(now, _tf_seconds("15m"))
         if self.levier_enabled:
             self._last_levier_seen = _last_close_ts(now, _tf_seconds("30m"))
+        if self.channel_enabled:
+            for tf in self.channel_timeframes:
+                self._last_channel_seen[tf] = _last_close_ts(now, _tf_seconds(tf))
         self._task = asyncio.create_task(self._run())
         logger.info(
             "Scanner scheduler started: TFs=%s radar=%s symbols=universe",
@@ -268,6 +289,19 @@ class ScannerScheduler:
                 except Exception:
                     logger.exception("Long-vol pass failed")
                     self.stats["errors"] += 1
+
+        if self.channel_enabled:
+            for tf in self.channel_timeframes:
+                tf_sec = _tf_seconds(tf)
+                cur = _last_close_ts(now, tf_sec)
+                last = self._last_channel_seen.get(tf, 0)
+                if (cur > last) and (now - cur >= 5):
+                    try:
+                        await self._channel_pass(tf)
+                        self._last_channel_seen[tf] = cur
+                    except Exception:
+                        logger.exception("Channel pass failed tf=%s", tf)
+                        self.stats["errors"] += 1
 
         # Daily Trend Radar — once per closed 1D bar. Advance _last_radar_seen
         # only after a successful publish so transient failures retry.
@@ -537,6 +571,74 @@ class ScannerScheduler:
         logger.info(
             "LevierScan pass: symbols=%d board=%d alerts=%d",
             len(panels), len(board), alerts,
+        )
+
+    async def _channel_pass(self, tf: str) -> None:
+        """Donchian + ATR channel scan on one timeframe; closed bar only."""
+        from channel.alert import setup_to_tvsignal
+        from channel.scan import scan_symbol, setup_to_row
+
+        cfg = self.channel_cfg
+        if cfg is None:
+            return
+        symbols = await self.universe.get()
+        if not symbols:
+            return
+        limit = self.channel_kline_limit
+
+        async def one(sym: str):
+            async with self.sem:
+                try:
+                    df = await self.client.fetch_klines(sym, tf, limit=limit)
+                    if df is None or len(df) < cfg.min_bars:
+                        return None
+                    setup = scan_symbol(
+                        sym,
+                        tf,
+                        df,
+                        cfg=cfg,
+                        modes=self.channel_modes,
+                        drop_forming=True,
+                    )
+                    return setup
+                except Exception as exc:
+                    logger.warning("channel scan %s %s: %s", sym, tf, exc)
+                    return None
+
+        gathered = await asyncio.gather(*(one(s) for s in symbols))
+        rows: list[dict] = []
+        alerts = 0
+        for setup in gathered:
+            if setup is None:
+                continue
+            row = setup_to_row(setup, alert=True)
+            rows.append(row)
+            if self.channel_notify:
+                sig = setup_to_tvsignal(setup)
+                try:
+                    if await self.dispatcher.dispatch_inbound(sig):
+                        alerts += 1
+                        self.stats["alerts_dispatched"] += 1
+                        self.stats["channel_alerts"] += 1
+                except Exception:
+                    logger.exception("channel dispatch failed for %s", setup.symbol)
+
+        self.last_channel = sorted(
+            rows,
+            key=lambda r: (
+                r.get("timeframe", ""),
+                r.get("symbol", ""),
+                r.get("mode", ""),
+            ),
+        )
+        self.stats["channel_passes"] += 1
+        self.stats["last_channel_at"] = int(time.time())
+        logger.info(
+            "Channel pass tf=%s: symbols=%d setups=%d alerts=%d",
+            tf,
+            len(symbols),
+            len(rows),
+            alerts,
         )
 
     async def _long_vol_pass(self) -> None:
