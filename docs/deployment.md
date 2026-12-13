@@ -70,7 +70,10 @@ now honors `PORT` (Compose still defaults to 8080).
 3. Health check `/health`
 4. **1** instance + a disk at `/app/data`
 5. Env: `SCAN_DATA_SOURCE=okx`, `WORKERS=1`, `DISCORD_WEBHOOK_URL`,
-   `WEBHOOK_SECRET`, optional `REDIS_URL`
+   `WEBHOOK_SECRET`, optional `REDIS_URL`. For **Iskrel Crypto** channel
+   alerts on 15m/1h/4h/1d, set `CHANNEL_ENABLED=true`,
+   `CHANNEL_TIMEFRAMES=15m,1h,4h,1d`, `CHANNEL_MODES=breakout,mean_reversion`
+   (defaults in `render.yaml` blueprint).
 6. Redeploy. Then `curl -sS https://<service>.onrender.com/health`
 7. Browser: `https://<service>.onrender.com/` (desk). JSON: `curl` `/` still.
 

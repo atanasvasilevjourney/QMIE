@@ -32,3 +32,11 @@ services:
         sync: false
       - key: REDIS_URL
         sync: false
+      - key: CHANNEL_ENABLED
+        value: "true"
+      - key: CHANNEL_NOTIFY
+        value: "true"
+      - key: CHANNEL_TIMEFRAMES
+        value: 15m,1h,4h,1d
+      - key: CHANNEL_MODES
+        value: breakout,mean_reversion
