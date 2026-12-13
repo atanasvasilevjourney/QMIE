@@ -171,12 +171,12 @@ export function SignalsPanel({
       />
       <StrategyTable
         title="Channel (Donchian + ATR)"
-        subtitle="Multi-TF breakout or mean reversion vs EMA50 · closed bar · ATR SL/TP · signal-only"
+        subtitle="Iskrel Crypto · multi-TF breakout or MR vs EMA50 · closed bar · ATR SL/TP · powered by QMIE"
         rows={channel}
         selectedId={selectedId}
         onSelect={onSelect}
         onChart={onChart}
-        empty="No channel setups yet — enable CHANNEL_* in API env"
+        empty="No channel setups yet — set CHANNEL_* on the scanner host (Render)"
         accent="cyan"
         expansionSyms={expansionSyms}
       />

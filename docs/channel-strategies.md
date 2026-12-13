@@ -1,6 +1,7 @@
 # Channel strategies (Donchian + EMA + ATR)
 
-Signal-only adjunct to the TEMA scanner. **Does not change** `compute_signal` or Pine `W_*`.
+**Iskrel Crypto** desk (`powered by QMIE`). Signal-only adjunct to the TEMA scanner.
+**Does not change** `compute_signal` or Pine `W_*`.
 
 ## Modes
 
