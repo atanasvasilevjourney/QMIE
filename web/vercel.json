@@ -18,6 +18,8 @@
     { "source": "/flow", "destination": "https://qmie.onrender.com/flow" },
     { "source": "/flow/:path*", "destination": "https://qmie.onrender.com/flow/:path*" },
     { "source": "/api/flow", "destination": "https://qmie.onrender.com/api/flow" },
+    { "source": "/rules", "destination": "https://qmie.onrender.com/rules" },
+    { "source": "/rules/:path*", "destination": "https://qmie.onrender.com/rules/:path*" },
     { "source": "/channel/candidates", "destination": "https://qmie.onrender.com/channel/candidates" },
     { "source": "/channel/once", "destination": "https://qmie.onrender.com/channel/once" },
     { "source": "/channel/:path*", "destination": "https://qmie.onrender.com/channel/:path*" },

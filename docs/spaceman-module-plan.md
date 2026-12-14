@@ -54,7 +54,7 @@ TradingView — not bot execution.
 - Hyperliquid trading API, CCXT private keys, order placement
 - Sub-minute WebSocket fused into the 7-component score
 - Pine retune from MCP or flow panel
-- Footprint / L2 unless explicitly phase-4 research
+- Footprint / L2 unless explicitly phase-4 research (see `docs/orderflow-liquidation-maps.md`)
 
 ---
 
@@ -157,6 +157,7 @@ No tick TPO in v1; label UI **“VA lite (30m bars)”** to set expectations.
 |----------|---------|
 | `GET /flow/screener` | Ranked rows + join latest TEMA grade (exists; refactor to snapshots) |
 | `GET /flow/{symbol}` | Time series last K snapshots + VP levels |
+| `GET /flow/orderflow/{symbol}` | Bar delta + CVD series + liquidation bands (v1) |
 | `GET /flow/leaderboard?view=` | Presets: `oi_up`, `cvd_up`, `divergence_bull`, `crowded_long` |
 | `GET /flow/ideas/{symbol}` | Rule-based ideas (+ optional LLM Take on demand) |
 | Signal payload | `flow_context` on stored alert + Discord field |

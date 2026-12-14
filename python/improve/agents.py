@@ -11,6 +11,8 @@ Agents:
   checklist — native Smart Checklist on latest A/A+ (and breakouts)
   review    — last strategy/reviews note; does not write a new one
   analysis  — OpenAI overlay armed/not (never calls OpenAI on the poll)
+  terminal  — forward rule outcomes (NEW/TRIAL/GRADUATED)
+  flow      — cached OI/CVD snapshot rows
 
 Never places orders. Never writes .env. Never retunes W_*.
 """
@@ -34,7 +36,10 @@ from improve.review import (
     load_simple_yaml,
 )
 
-AGENT_NAMES = ("scanner", "radar", "book", "checklist", "review", "analysis")
+AGENT_NAMES = (
+    "scanner", "radar", "book", "checklist", "review", "analysis",
+    "terminal", "flow",
+)
 
 
 def _now() -> str:
@@ -256,6 +261,27 @@ def analysis_agent() -> dict[str, Any]:
     })
 
 
+def terminal_agent(rule_stats: Optional[list[dict[str, Any]]] = None) -> dict[str, Any]:
+    """Forward rule ledger. Does not run a Vision backtest."""
+    rows = list(rule_stats or [])
+    graduated = sum(1 for r in rows if r.get("rule_status") == "GRADUATED")
+    return _agent_ok("terminal", {
+        "headline": f"{len(rows)} rules tracked · {graduated} graduated",
+        "rules": rows[:8],
+        "note": "Forward SL/TP outcomes. Not TEMA. Not an order.",
+    })
+
+
+def flow_agent(flow_rows: Optional[list[dict[str, Any]]] = None) -> dict[str, Any]:
+    """OI/CVD snapshot summary. Does not call the exchange."""
+    rows = list(flow_rows or [])
+    return _agent_ok("flow", {
+        "headline": f"{len(rows)} flow symbols cached",
+        "symbols": [r.get("symbol") for r in rows[:8]],
+        "note": "Bar-close OI and CVD. Not a liquidation heatmap vendor. Not an order.",
+    })
+
+
 async def run_briefing(
     *,
     signals: list[dict[str, Any]],
@@ -265,6 +291,8 @@ async def run_briefing(
     reviews_dir: Path = DEFAULT_REVIEWS,
     goals_path: Path = DEFAULT_GOALS,
     baseline_path: Path = DEFAULT_BASELINE,
+    rule_stats: Optional[list[dict[str, Any]]] = None,
+    flow_rows: Optional[list[dict[str, Any]]] = None,
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
     raw = await asyncio.gather(
@@ -280,6 +308,8 @@ async def run_briefing(
             db_path=db_path,
         ),
         asyncio.to_thread(analysis_agent),
+        asyncio.to_thread(terminal_agent, rule_stats),
+        asyncio.to_thread(flow_agent, flow_rows),
         return_exceptions=True,
     )
     agents: dict[str, Any] = {}
@@ -301,6 +331,8 @@ async def run_briefing(
             "scanner_headline": (agents.get("scanner") or {}).get("headline"),
             "review_headline": (agents.get("review") or {}).get("headline"),
             "analysis_headline": (agents.get("analysis") or {}).get("headline"),
+            "terminal_headline": (agents.get("terminal") or {}).get("headline"),
+            "flow_headline": (agents.get("flow") or {}).get("headline"),
         },
         "agents": agents,
     }

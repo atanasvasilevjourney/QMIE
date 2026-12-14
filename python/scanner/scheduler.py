@@ -102,6 +102,9 @@ class ScannerScheduler:
         channel_timeframes: list[str] | None = None,
         channel_modes: tuple[str, ...] = ("breakout", "mean_reversion"),
         channel_kline_limit: int = 300,
+        rule_engine_enabled: bool = False,
+        rule_engine_notify: bool = False,
+        rule_engine_cfg: object | None = None,
     ):
         self.client = client
         self.universe = universe
@@ -169,6 +172,13 @@ class ScannerScheduler:
         self._last_channel_seen: dict[str, int] = {}
         self.last_channel: list[dict] = []
 
+        self.rule_engine_enabled = rule_engine_enabled and rule_engine_cfg is not None
+        self.rule_engine_notify = rule_engine_notify
+        self.rule_engine_cfg = rule_engine_cfg
+        self._last_rule_seen: dict[str, int] = {}
+        self.last_rule_scan: dict = {}
+        self._last_flow_seen: int = 0
+
         # Stats exposed via /health
         self.stats = {
             "passes": 0,
@@ -187,6 +197,11 @@ class ScannerScheduler:
             "channel_passes": 0,
             "channel_alerts": 0,
             "last_channel_at": None,
+            "rule_engine_passes": 0,
+            "rule_engine_fires": 0,
+            "last_rule_engine_at": None,
+            "flow_snapshot_passes": 0,
+            "last_flow_snapshot_at": None,
         }
 
     # ─── Lifecycle ───────────────────────────────────────────────────────
@@ -205,6 +220,12 @@ class ScannerScheduler:
         if self.channel_enabled:
             for tf in self.channel_timeframes:
                 self._last_channel_seen[tf] = _last_close_ts(now, _tf_seconds(tf))
+        if self.rule_engine_enabled and self.rule_engine_cfg is not None:
+            for tf in getattr(self.rule_engine_cfg, "scan").timeframes:
+                self._last_rule_seen[str(tf).lower()] = _last_close_ts(
+                    now, _tf_seconds(str(tf).lower()),
+                )
+        self._last_flow_seen = _last_close_ts(now, _tf_seconds("4h"))
         self._task = asyncio.create_task(self._run())
         logger.info(
             "Scanner scheduler started: TFs=%s radar=%s symbols=universe",
@@ -303,6 +324,29 @@ class ScannerScheduler:
                         logger.exception("Channel pass failed tf=%s", tf)
                         self.stats["errors"] += 1
 
+        if self.rule_engine_enabled and self.rule_engine_cfg is not None:
+            for tf in self.rule_engine_cfg.scan.timeframes:
+                tf_l = str(tf).lower()
+                tf_sec = _tf_seconds(tf_l)
+                cur = _last_close_ts(now, tf_sec)
+                last = self._last_rule_seen.get(tf_l, 0)
+                if (cur > last) and (now - cur >= 5):
+                    try:
+                        await self._rule_engine_pass(tf_l)
+                        self._last_rule_seen[tf_l] = cur
+                    except Exception:
+                        logger.exception("Rule engine pass failed tf=%s", tf_l)
+                        self.stats["errors"] += 1
+
+        h4 = _tf_seconds("4h")
+        cur4 = _last_close_ts(now, h4)
+        if (cur4 > self._last_flow_seen) and (now - cur4 >= 5):
+            try:
+                await self._flow_snapshot_pass(cur4)
+                self._last_flow_seen = cur4
+            except Exception:
+                logger.exception("Flow snapshot pass failed")
+                self.stats["errors"] += 1
         # Daily Trend Radar — once per closed 1D bar. Advance _last_radar_seen
         # only after a successful publish so transient failures retry.
         if self.radar_enabled:
@@ -640,6 +684,88 @@ class ScannerScheduler:
             len(rows),
             alerts,
         )
+
+    async def _rule_engine_pass(self, timeframe: str) -> None:
+        from rule_engine.live_scan import build_rule_screener
+        from rule_engine.persist import ingest_screener_rows
+
+        cfg = self.rule_engine_cfg
+        if cfg is None:
+            return
+        symbols = await self.universe.get()
+        if not symbols:
+            return
+        cap = int(getattr(cfg.universe, "max_symbols_per_pass", 48))
+        body = await build_rule_screener(
+            self.client,
+            symbols,
+            timeframe=timeframe,
+            cfg=cfg,
+            max_symbols=cap,
+        )
+        self.last_rule_scan = body
+        rows = body.get("rows") or []
+        db = getattr(self.dispatcher, "db", None)
+        ing = {"inserted": 0, "notified": 0}
+        if db is not None and rows:
+            ing = await ingest_screener_rows(
+                db,
+                rows,
+                dispatcher=self.dispatcher,
+                notify=self.rule_engine_notify,
+                notify_graduated_only=True,
+            )
+        self.stats["rule_engine_passes"] += 1
+        self.stats["rule_engine_fires"] += int(ing.get("inserted") or 0)
+        self.stats["last_rule_engine_at"] = int(time.time())
+        if ing.get("notified"):
+            self.stats["alerts_dispatched"] += int(ing["notified"])
+        if db is not None and rows:
+            try:
+                from rule_engine.outcomes import resolve_pending_outcomes
+
+                outcome_stats = await resolve_pending_outcomes(
+                    db, self.client, limit=32,
+                )
+                self.stats["rule_outcomes_resolved"] = (
+                    int(self.stats.get("rule_outcomes_resolved") or 0)
+                    + int(outcome_stats.get("resolved") or 0)
+                )
+            except Exception:
+                logger.exception("rule outcomes resolve failed (non-fatal)")
+        logger.info(
+            "Rule engine pass tf=%s scanned=%s hits=%d new_fires=%d",
+            timeframe,
+            body.get("symbols_scanned"),
+            body.get("hit_count"),
+            ing.get("inserted"),
+        )
+
+    async def _flow_snapshot_pass(self, bar_close_ts: int) -> None:
+        """Cache 4h flow rows so the desk does not fan out REST on every click."""
+        from scanner.flow_metrics import build_flow_screener
+
+        db = getattr(self.dispatcher, "db", None)
+        if db is None:
+            return
+        symbols = await self.universe.get()
+        if not symbols:
+            return
+        body = await build_flow_screener(
+            self.client,
+            symbols,
+            timeframe="4h",
+            view="combo",
+            max_symbols=min(40, len(symbols)),
+        )
+        n = await db.insert_flow_snapshots(
+            body.get("rows") or [],
+            timeframe="4h",
+            bar_close_ts=int(bar_close_ts) * 1000,
+        )
+        self.stats["flow_snapshot_passes"] += 1
+        self.stats["last_flow_snapshot_at"] = int(time.time())
+        logger.info("Flow snapshot pass stored=%d", n)
 
     async def _long_vol_pass(self) -> None:
         """15m long-vol breakout scan — closed bar only; alerts via dispatch_inbound."""

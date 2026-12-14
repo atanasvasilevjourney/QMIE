@@ -8,6 +8,7 @@ const ALL: NavItem[] = [
   { id: 'today', label: 'Today', hint: 'Swing digest' },
   { id: 'ops', label: 'Ops', hint: 'Radar + tables' },
   { id: 'screens', label: 'Screens', hint: 'Combo list' },
+  { id: 'rules', label: 'Terminal', hint: 'Rules + chart' },
   { id: 'flow', label: 'Flow', hint: 'OI · CVD · VA' },
   { id: 'charts', label: 'Charts', hint: 'Equity + price' },
   { id: 'guide', label: 'Guide', hint: 'Playbook' },
@@ -18,7 +19,7 @@ const ALL: NavItem[] = [
 ]
 
 const OBSERVER_IDS: DeskTab[] = ['orbit', 'today', 'screens', 'charts', 'guide', 'book', 'journal', 'flows']
-const SPACEMAN_IDS: DeskTab[] = ['orbit', 'ops', 'flow', 'screens', 'charts', 'agents', 'book', 'journal', 'flows']
+const SPACEMAN_IDS: DeskTab[] = ['orbit', 'ops', 'rules', 'flow', 'screens', 'charts', 'agents', 'book', 'journal', 'flows']
 
 export function navForPersona(persona: DeskPersona | null): NavItem[] {
   const ids = persona === 'spaceman' ? SPACEMAN_IDS : persona === 'observer' ? OBSERVER_IDS : ALL.map((n) => n.id)

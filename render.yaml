@@ -46,3 +46,9 @@ services:
         value: "300"
       - key: COINALYZE_API_KEY
         sync: false
+      - key: RULE_ENGINE_ENABLED
+        value: "true"
+      - key: RULE_ENGINE_LIVE_SCAN
+        value: "true"
+      - key: RULE_ENGINE_NOTIFY
+        value: "false"

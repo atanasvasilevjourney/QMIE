@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
-import type { FlowIdea, FlowRow, FlowScreener, FlowView } from '../types'
+import type { FlowIdea, FlowLiqBand, FlowOrderflowPayload, FlowRow, FlowScreener, FlowView } from '../types'
 import { PanelShell } from './RadarPanel'
 
 const VIEWS: { id: FlowView; label: string }[] = [
@@ -132,11 +132,14 @@ function FlowReview({ row, source }: { row: FlowRow; source?: string }) {
         </a>
       </div>
       <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Stat label="Open interest" value={fmtNum(row.open_interest)} />
         <Stat label="OI Δ" value={fmtPct(row.oi_change_pct)} />
+        <Stat label="Bar delta" value={fmtNum(row.bar_delta)} />
         <Stat label="CVD slope" value={fmtNum(row.cvd_slope)} />
         <Stat label="POC / VAH / VAL" value={`${fmtPx(row.poc)} / ${fmtPx(row.vah)} / ${fmtPx(row.val)}`} />
         <Stat label="TPO POC" value={`${fmtPx(row.tpo_poc)}${row.poor_high ? ' · poor high' : ''}${row.poor_low ? ' · poor low' : ''}`} />
       </dl>
+      <FlowOrderflowBlock symbol={row.symbol} />
       <div className="mt-5 grid gap-3 lg:grid-cols-3">
         {ideas.map((idea, i) => (
           <IdeaCard key={`${idea.setup}-${i}`} idea={idea} primary={i === 0} />
@@ -147,6 +150,117 @@ function FlowReview({ row, source }: { row: FlowRow; source?: string }) {
       </p>
     </section>
   )
+}
+
+function FlowOrderflowBlock({ symbol }: { symbol: string }) {
+  const [data, setData] = useState<FlowOrderflowPayload | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      setErr(null)
+      try {
+        const row = await api.flowOrderflow(symbol)
+        if (!cancelled) setData(row)
+      } catch (e) {
+        if (!cancelled) setErr(e instanceof Error ? e.message : String(e))
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [symbol])
+
+  if (err) {
+    return <p className="mt-4 text-sm text-muted">Orderflow: {err}</p>
+  }
+  if (!data) {
+    return <p className="mt-4 text-sm text-muted">Loading OI · delta · CVD · liquidation bands…</p>
+  }
+
+  const bands = [...(data.liquidation_map?.bands ?? [])]
+    .sort((a, b) => Math.abs(b.long_liq_usd ?? 0) + Math.abs(b.short_liq_usd ?? 0) - (Math.abs(a.long_liq_usd ?? 0) + Math.abs(a.short_liq_usd ?? 0)))
+    .slice(0, 8)
+
+  return (
+    <div className="mt-5 rounded-lg border border-line/80 bg-surface/40 p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h4 className="text-sm font-semibold text-ink">Orderflow · liquidation map</h4>
+        <span className="font-mono text-xs text-muted">
+          {data.liquidation_map?.source ?? '—'} · {data.delta_source ?? '—'} delta
+        </span>
+      </div>
+      {data.series.length > 1 && <CvdSparkline series={data.series} />}
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[520px] border-collapse text-left text-sm">
+          <thead>
+            <tr className="border-b border-line text-muted">
+              <th className="py-1.5 pr-3 font-medium">Price</th>
+              <th className="py-1.5 pr-3 font-medium">Long liq est.</th>
+              <th className="py-1.5 pr-3 font-medium">Short liq est.</th>
+              <th className="py-1.5 font-medium">Src</th>
+            </tr>
+          </thead>
+          <tbody className="font-mono tabular">
+            {bands.length === 0 && (
+              <tr>
+                <td colSpan={4} className="py-2 text-muted">
+                  No bands — venue may be geo-blocked; try Render API with Binance source.
+                </td>
+              </tr>
+            )}
+            {bands.map((b, i) => (
+              <LiqBandRow key={`${b.price_mid}-${i}`} band={b} mark={data.mark_price} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {data.liquidation_map?.disclaimer && (
+        <p className="mt-3 text-xs leading-relaxed text-muted">{data.liquidation_map.disclaimer}</p>
+      )}
+    </div>
+  )
+}
+
+function CvdSparkline({ series }: { series: FlowOrderflowPayload['series'] }) {
+  const w = 320
+  const h = 56
+  const vals = series.map((p) => p.cvd)
+  const min = Math.min(...vals)
+  const max = Math.max(...vals)
+  const span = max - min || 1
+  const pts = series
+    .map((p, i) => {
+      const x = (i / Math.max(series.length - 1, 1)) * w
+      const y = h - ((p.cvd - min) / span) * (h - 8) - 4
+      return `${x},${y}`
+    })
+    .join(' ')
+  return (
+    <svg className="mt-3 max-w-full" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-label="CVD sparkline">
+      <polyline fill="none" stroke="currentColor" className="text-cyan" strokeWidth="1.5" points={pts} />
+    </svg>
+  )
+}
+
+function LiqBandRow({ band, mark }: { band: FlowLiqBand; mark?: number | null }) {
+  const above = mark != null && band.price_mid > mark
+  return (
+    <tr className="border-b border-line/40">
+      <td className={`py-1.5 pr-3 ${above ? 'text-magenta' : 'text-lime'}`}>{fmtPx(band.price_mid)}</td>
+      <td className="py-1.5 pr-3 text-lime">{fmtUsd(band.long_liq_usd)}</td>
+      <td className="py-1.5 pr-3 text-magenta">{fmtUsd(band.short_liq_usd)}</td>
+      <td className="py-1.5 text-muted text-xs">{band.source ?? '—'}</td>
+    </tr>
+  )
+}
+
+function fmtUsd(n: number | null | undefined): string {
+  if (n == null || !n) return '—'
+  if (n >= 1e6) return `$${(n / 1e6).toFixed(2)}M`
+  if (n >= 1e3) return `$${(n / 1e3).toFixed(1)}k`
+  return `$${n.toFixed(0)}`
 }
 
 function IdeaCard({ idea, primary }: { idea: FlowIdea; primary: boolean }) {

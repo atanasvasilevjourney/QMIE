@@ -253,3 +253,40 @@ def test_analysis_agent_is_status_only(monkeypatch):
     assert out["openai_configured"] is False
     assert "Template overlay" in out["headline"]
     assert "never owns levels" in out["note"]
+
+
+@pytest.mark.asyncio
+async def test_briefing_includes_terminal_and_flow():
+    from improve.agents import AGENT_NAMES
+
+    out = await run_briefing(
+        signals=[_row()],
+        radar=None,
+        allocation=None,
+        rule_stats=[{
+            "rule_id": "trend_stack",
+            "wins": 6,
+            "losses": 4,
+            "rule_status": "GRADUATED",
+        }],
+        flow_rows=[{"symbol": "BTCUSDT", "cvd_slope": 1.2}],
+    )
+    assert set(out["agents"]) == set(AGENT_NAMES)
+    assert out["agents"]["terminal"]["ok"] is True
+    assert "graduated" in out["agents"]["terminal"]["headline"]
+    assert out["agents"]["flow"]["symbols"] == ["BTCUSDT"]
+    assert out["places_orders"] is False
+    assert all(a.get("places_orders") is False for a in out["agents"].values())
+
+
+@pytest.mark.asyncio
+async def test_briefing_isolates_flow_agent_failure(monkeypatch):
+    def boom(*_a, **_k):
+        raise RuntimeError("flow cache down")
+
+    monkeypatch.setattr("improve.agents.flow_agent", boom)
+    out = await run_briefing(signals=[_row()], radar=None, allocation=None)
+    assert out["agents"]["flow"]["ok"] is False
+    assert out["agents"]["terminal"]["ok"] is True
+    assert out["agents"]["scanner"]["ok"] is True
+    assert out["places_orders"] is False

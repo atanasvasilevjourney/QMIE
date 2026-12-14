@@ -16,6 +16,7 @@ import type {
   ScreenBook,
   FlowScreener,
   DerivativesFlowSnapshot,
+  FlowOrderflowPayload,
   LevierGainerRow,
   LevierLeaderboardResponse,
 } from '../types'
@@ -136,9 +137,45 @@ export const api = {
     getJson<DerivativesFlowSnapshot>(
       `/api/flow?symbol=${encodeURIComponent(symbol)}&refresh=${refresh ? 'true' : 'false'}`,
     ),
+  flowOrderflow: (symbol: string, timeframe = '4h', limit = 48) =>
+    getJson<FlowOrderflowPayload>(
+      `/flow/orderflow/${encodeURIComponent(symbol)}?timeframe=${encodeURIComponent(timeframe)}&limit=${limit}`,
+    ),
   levierLeaderboard: () => getJson<LevierLeaderboardResponse>('/levier/leaderboard'),
   levierGainers: (limit = 50) =>
     getJson<{ count: number; rows: LevierGainerRow[] }>(`/levier/gainers?limit=${limit}`),
   levierOnce: (notify = false) =>
     sendJson<{ ok: boolean; leaders?: number }>(`/levier/once?notify=${notify}`, 'POST'),
+  rulesCatalog: () =>
+    getJson<{ rules: import('../types').RuleCatalogEntry[]; tema_independent: boolean }>('/rules/catalog'),
+  rulesScreener: (timeframe = '4h', ruleId?: string, limit = 48) => {
+    const q = new URLSearchParams({ timeframe, limit: String(limit) })
+    if (ruleId) q.set('rule_id', ruleId)
+    return getJson<import('../types').RuleScreenerResponse>(`/rules/screener?${q}`)
+  },
+  rulesFeed: (limit = 40) =>
+    getJson<import('../types').RuleFeedResponse>(`/rules/feed?limit=${limit}`),
+  rulesStats: () =>
+    getJson<{ rules: import('../types').RuleForwardStat[] }>('/rules/stats'),
+  rulesProfile: () => getJson<import('../types').RuleScanProfile>('/rules/profile'),
+  rulesProfilePatch: (body: Partial<import('../types').RuleScanProfile>) =>
+    sendJson<import('../types').RuleScanProfile>('/rules/profile', 'PATCH', body),
+  chartsRule: (
+    symbol: string,
+    timeframe: string,
+    limit: number,
+    entry?: number,
+    stop?: number,
+    takeProfit?: number,
+  ) => {
+    const q = new URLSearchParams({
+      symbol,
+      timeframe,
+      limit: String(limit),
+    })
+    if (entry != null) q.set('entry', String(entry))
+    if (stop != null) q.set('stop', String(stop))
+    if (takeProfit != null) q.set('take_profit', String(takeProfit))
+    return getJson<import('../types').RuleChartPayload>(`/charts/rule?${q}`)
+  },
 }
