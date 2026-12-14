@@ -40,3 +40,9 @@ services:
         value: 15m,1h,4h,1d
       - key: CHANNEL_MODES
         value: breakout,mean_reversion
+      - key: FLOW_BACKGROUND_REFRESH
+        value: "true"
+      - key: FLOW_SNAPSHOT_TTL_SEC
+        value: "300"
+      - key: COINALYZE_API_KEY
+        sync: false
