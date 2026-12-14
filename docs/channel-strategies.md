@@ -7,7 +7,7 @@
 
 | Mode | Rule (closed bar) |
 |------|-------------------|
-| **Breakout** | Close above prior Donchian high (long) or below prior low (short). Optional EMA50 trend filter. |
+| **Breakout** | Close crosses above prior Donchian high (long) or below prior low (short); `cross_only` skips bars that were already outside. Optional EMA50 trend filter. |
 | **Mean reversion** | Prior bar stretched from EMA by `stretch_atr` × ATR; current bar reverts toward EMA. |
 
 Stops/targets use ATR multiples and Donchian bands (`configs/channel_v1.yaml`).
@@ -31,3 +31,18 @@ CHANNEL_MODES=breakout,mean_reversion
 - `POST /channel/once?tf=4h&notify=false` — admin pass
 
 Alerts use strategies `QMIE-ChannelBreakout-{tf}` and `QMIE-ChannelMR-{tf}`. Desk OPS table: **Channel (Donchian + ATR)**.
+
+## Backtest (Vision klines)
+
+Separate from `python -m backtest.run` (TEMA engine). Walks every bar through the same rules as live, then scores fixed SL/TP (conservative same-bar = LOSS).
+
+```bash
+cd python
+python -m backtest.channel_run \
+  --symbols BTCUSDT ETHUSDT SOLUSDT \
+  --tf 4h 1d \
+  --start 2024-01-01 --end 2025-11-30 \
+  --split 2025-01-01
+```
+
+Parquet: `python/backtest/results/channel_latest.parquet` (gitignored).

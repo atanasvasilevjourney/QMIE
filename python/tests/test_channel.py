@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from channel.alert import setup_to_tvsignal
-from channel.config import ChannelConfig, GatesConfig, load_channel_config
+from channel.config import BreakoutConfig, ChannelConfig, GatesConfig, load_channel_config
 from channel.scan import scan_symbol
 from channel.signals import eval_breakout, eval_mean_reversion
 from channel.features import build_feature_frame
@@ -110,6 +110,20 @@ def test_tvsignal_strategy_tag():
     assert sig.setup_type == "channel_breakout"
     assert sig.stop_loss is not None
     assert sig.take_profit is not None
+
+
+def test_cross_only_blocks_repeat_outside_bar():
+    cfg = ChannelConfig(breakout=BreakoutConfig(cross_only=True, ma_filter=False))
+    n = 80
+    base = np.full(n, 100.0)
+    base[-3] = 100.0
+    base[-2] = 115.0
+    base[-1] = 116.0
+    df = _ohlcv(n, base)
+    feats = build_feature_frame(df, cfg)
+    i = len(feats) - 1
+    assert eval_breakout("BTCUSDT", "4h", feats, i - 1, cfg) is not None
+    assert eval_breakout("BTCUSDT", "4h", feats, i, cfg) is None
 
 
 def test_ma_filter_blocks_long_below_ema(cfg: ChannelConfig):

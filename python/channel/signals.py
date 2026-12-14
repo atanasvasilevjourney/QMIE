@@ -78,8 +78,14 @@ def eval_breakout(
     ema_v = float(row["ema"])
     atr_v = float(row["atr"])
 
+    prev_close = float(prev["close"])
+    prev_don_hi = float(prev["don_hi"])
+    prev_don_lo = float(prev["don_lo"])
+
     side: Optional[Side] = None
     if close > don_hi:
+        if b.cross_only and prev_close > prev_don_hi:
+            return None
         if b.ma_filter and close <= ema_v:
             return None
         if b.require_compression:
@@ -89,6 +95,8 @@ def eval_breakout(
         side = Side.BUY
         reason = "channel_breakout_up"
     elif close < don_lo:
+        if b.cross_only and prev_close < prev_don_lo:
+            return None
         if b.ma_filter and close >= ema_v:
             return None
         if b.require_compression:
