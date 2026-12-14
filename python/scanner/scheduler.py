@@ -743,10 +743,13 @@ class ScannerScheduler:
 
     async def _flow_snapshot_pass(self, bar_close_ts: int) -> None:
         """Cache 4h flow rows so the desk does not fan out REST on every click."""
+        import inspect
+
         from scanner.flow_metrics import build_flow_screener
 
         db = getattr(self.dispatcher, "db", None)
-        if db is None:
+        store = getattr(db, "insert_flow_snapshots", None)
+        if db is None or store is None or not inspect.iscoroutinefunction(store):
             return
         symbols = await self.universe.get()
         if not symbols:
