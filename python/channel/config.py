@@ -16,6 +16,7 @@ class FeaturesConfig(BaseModel):
 
 class BreakoutConfig(BaseModel):
     ma_filter: bool = True
+    cross_only: bool = True
     require_compression: bool = False
     max_width_atr: float = 4.0
 
