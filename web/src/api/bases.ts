@@ -38,12 +38,8 @@ export function resolveApiBases(
     (typeof window !== 'undefined' ? window.location.hostname : '')
 
   if (isLocalHost(host)) {
-    const local = [
-      '/qmie',
-      'http://127.0.0.1:8080',
-      'http://localhost:8080',
-      '',
-    ]
+    // Never same-origin on Vite — /platform/* and /screens return index.html (200), not JSON.
+    const local = ['/qmie', 'http://127.0.0.1:8080', 'http://localhost:8080']
     if (extra && !isVercelHost(originHost(extra))) {
       return [extra, ...local]
     }
