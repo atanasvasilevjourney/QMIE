@@ -14,7 +14,8 @@ import { FlowDeskPanel } from './components/FlowDeskPanel'
 import { DerivativesFlowPanel } from './components/DerivativesFlowPanel'
 import { ObserverTodayPanel } from './components/ObserverTodayPanel'
 import { PersonaGateOverlay } from './components/PersonaGateScene'
-import { defaultTabForPersona } from './deskNav'
+import { defaultTabForPersona, labelForTab } from './deskNav'
+import { DeskTicker } from './components/DeskTicker'
 import { personaLabel, usePersona } from './hooks/usePersona'
 import { AgentsPanel } from './components/AgentsPanel'
 import { GuidePanel } from './components/GuidePanel'
@@ -152,7 +153,16 @@ export default function App() {
         onSwitchCrew={() => setPersonaGateOpen(true)}
       />
 
-      <main id="desk-main" className="relative z-10 mx-auto max-w-[1920px] px-4 py-8 sm:px-8 lg:py-10">
+      <DeskTicker
+        healthOk={healthOk}
+        source={desk.health?.data_source}
+        universe={desk.universeCount}
+        lastSync={desk.lastSync}
+        paper={desk.paper}
+        tabLabel={labelForTab(tab)}
+      />
+
+      <main id="desk-main" className="desk-main relative z-10 mx-auto px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
         <DeskShell sidebar={<DeskSidebar tab={tab} persona={persona} onTab={setTab} />}>
         {(desk.error || radarMsg) && (
           <div

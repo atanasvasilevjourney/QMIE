@@ -35,6 +35,8 @@ Do not set Orbitron, Syne, or 10–12px labels on table rows, chips, or HUD.
 
 ## Layout
 
+**Resolution:** Main column caps at **2400px**; Screens split ~42/58 on ≥1600px. Sticky **desk ticker** under the top bar (LIVE, feed, universe, sync, paper).
+
 Compact top bar (text tabs, 36px hit target). Modules share `PanelShell`:
 16px radius, 20px pad, title 18px, subtitle muted 14px / 1.5 leading.
 

@@ -25,6 +25,10 @@ html {
   color-scheme: dark;
 }
 
+html {
+  font-size: clamp(15px, 0.35vw + 14px, 17px);
+}
+
 html,
 body,
 #root {
@@ -33,8 +37,12 @@ body,
   background: var(--color-void);
   color: var(--color-ink);
   font-family: var(--font-body);
-  font-size: 16px;
   line-height: 1.5;
+}
+
+.desk-main {
+  width: 100%;
+  max-width: min(100%, 2400px);
 }
 
 body {
@@ -390,6 +398,7 @@ html[data-theme="light"] .hud * {
   border: 1px solid var(--color-line);
   border-radius: 1rem;
   overflow: hidden;
+  box-shadow: 0 1px 0 color-mix(in oklab, var(--color-cyan) 12%, transparent) inset;
 }
 
 html[data-theme="light"] .module-card {
@@ -663,9 +672,20 @@ html[data-theme="light"] .module-card {
 
 @media (min-width: 1280px) {
   .screens-layout {
-    grid-template-columns: minmax(320px, 5fr) minmax(420px, 7fr);
+    grid-template-columns: minmax(340px, 5fr) minmax(480px, 7fr);
     gap: 2rem;
     align-items: start;
+  }
+}
+
+@media (min-width: 1600px) {
+  .screens-layout {
+    grid-template-columns: minmax(380px, 42%) minmax(520px, 58%);
+    gap: 2.25rem;
+  }
+
+  .screen-list {
+    max-height: min(70vh, 820px);
   }
 }
 
@@ -675,12 +695,33 @@ html[data-theme="light"] .module-card {
   gap: 1.5rem;
 }
 
+.screen-list-header {
+  display: none;
+  grid-template-columns: 1.4fr 0.55fr 0.9fr 0.75fr 0.75fr 1.2fr;
+  gap: 0.5rem;
+  padding: 0.35rem 1.1rem 0.5rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+  border-bottom: 1px solid var(--color-line);
+  margin-bottom: 0.35rem;
+}
+
+@media (min-width: 1280px) {
+  .screen-list-header {
+    display: grid;
+  }
+}
+
 .screen-list {
   max-height: min(62vh, 720px);
   overflow: auto;
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
+  scrollbar-gutter: stable;
 }
 
 .screen-row {
@@ -950,4 +991,84 @@ html[data-theme="light"] .module-card {
 
 .command-lane-off {
   opacity: 0.72;
+}
+
+/* —— Trading desk ticker (status rail) —— */
+.desk-ticker {
+  position: sticky;
+  top: 0;
+  z-index: 18;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 1rem;
+  margin: 0 auto;
+  max-width: min(100%, 2400px);
+  border-bottom: 1px solid var(--color-line);
+  background: color-mix(in oklab, var(--color-void) 88%, transparent);
+  backdrop-filter: blur(10px);
+}
+
+.desk-ticker-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  padding: 0.25rem 0.55rem;
+  border-radius: 0.35rem;
+  border: 1px solid var(--color-line);
+}
+
+.desk-ticker-live-ok {
+  color: var(--color-lime);
+  border-color: color-mix(in oklab, var(--color-lime) 40%, var(--color-line));
+}
+
+.desk-ticker-live-bad {
+  color: var(--color-magenta);
+}
+
+.desk-ticker-live-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.desk-ticker-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 0.8125rem;
+}
+
+.desk-ticker-key {
+  color: var(--color-muted);
+  font-weight: 500;
+}
+
+.desk-ticker-val {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+}
+
+.desk-ticker-tag {
+  margin-left: auto;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+@media (min-width: 1280px) {
+  .desk-sidebar {
+    width: 14.5rem;
+  }
 }

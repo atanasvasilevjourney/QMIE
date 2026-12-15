@@ -215,15 +215,19 @@ export function ScreensPanel({
 
   const selected = visible[cursor] || null
 
-  const alertLevels: ChartAlertLevels | null = selected
-    ? {
-        entry: selected.signal_price,
-        stop_loss: selected.stop_loss,
-        take_profit: selected.take_profit,
-        side: selected.side,
-        label: selected.symbol,
-      }
-    : null
+  const alertLevels: ChartAlertLevels | null = useMemo(
+    () =>
+      selected
+        ? {
+            entry: selected.signal_price,
+            stop_loss: selected.stop_loss,
+            take_profit: selected.take_profit,
+            side: selected.side,
+            label: selected.symbol,
+          }
+        : null,
+    [selected],
+  )
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -294,6 +298,14 @@ export function ScreensPanel({
             <p className="mb-3 font-mono text-sm text-cyan">Modal cluster {modal} (most common in this view)</p>
           )}
           {err && <p className="mb-3 text-sm text-magenta">{err}</p>}
+          <div className="screen-list-header" aria-hidden>
+            <span>Symbol</span>
+            <span>Side</span>
+            <span>Entry</span>
+            <span>SL</span>
+            <span>TP</span>
+            <span>Lanes</span>
+          </div>
           <div className="screen-list" role="listbox">
             {visible.map((r, i) => (
               <ScreenRowCard
