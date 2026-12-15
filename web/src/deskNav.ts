@@ -4,6 +4,7 @@ import type { DeskTab } from './types'
 export type NavItem = { id: DeskTab; label: string; hint: string }
 
 const ALL: NavItem[] = [
+  { id: 'command', label: 'Command', hint: 'Mission hub' },
   { id: 'orbit', label: 'Orbit', hint: '3D universe' },
   { id: 'today', label: 'Today', hint: 'Swing digest' },
   { id: 'ops', label: 'Ops', hint: 'Radar + tables' },
@@ -18,8 +19,30 @@ const ALL: NavItem[] = [
   { id: 'flows', label: 'Playbook', hint: 'Operator loop' },
 ]
 
-const OBSERVER_IDS: DeskTab[] = ['orbit', 'today', 'screens', 'charts', 'guide', 'book', 'journal', 'flows']
-const SPACEMAN_IDS: DeskTab[] = ['orbit', 'ops', 'rules', 'flow', 'screens', 'charts', 'agents', 'book', 'journal', 'flows']
+const OBSERVER_IDS: DeskTab[] = [
+  'command',
+  'orbit',
+  'today',
+  'screens',
+  'charts',
+  'guide',
+  'book',
+  'journal',
+  'flows',
+]
+const SPACEMAN_IDS: DeskTab[] = [
+  'command',
+  'orbit',
+  'ops',
+  'rules',
+  'flow',
+  'screens',
+  'charts',
+  'agents',
+  'book',
+  'journal',
+  'flows',
+]
 
 export function navForPersona(persona: DeskPersona | null): NavItem[] {
   const ids = persona === 'spaceman' ? SPACEMAN_IDS : persona === 'observer' ? OBSERVER_IDS : ALL.map((n) => n.id)
@@ -28,5 +51,6 @@ export function navForPersona(persona: DeskPersona | null): NavItem[] {
 }
 
 export function defaultTabForPersona(persona: DeskPersona): DeskTab {
-  return persona === 'observer' ? 'today' : 'flow'
+  void persona
+  return 'command'
 }

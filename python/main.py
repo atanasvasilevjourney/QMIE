@@ -8,6 +8,7 @@ execute trades.
 Endpoints:
   GET  /                      desk HTML (if built) or JSON version
   GET  /health                operational status (DB, scanner, notifiers)
+  GET  /platform/hub          Iskrel Command — lane counts + feed preview (never orders)
   GET  /signals               last N dispatched alerts
   GET  /universe              the symbol set the next pass will scan
   POST /scan/once             admin: force an immediate scan pass on a TF
@@ -427,6 +428,74 @@ async def desk_favicon() -> FileResponse:
 @app.get("/assets/{path:path}")
 async def desk_assets(path: str) -> FileResponse:
     return desk_file(f"assets/{path}")
+
+
+@app.get("/platform/hub")
+async def get_platform_hub() -> dict[str, Any]:
+    """Mission-control aggregate for the desk Command tab. Read-only."""
+    if state.db is None or state.scheduler is None:
+        raise HTTPException(503, "scanner_not_ready")
+    from platform_hub import build_hub_payload
+
+    stats = dict(state.scheduler.stats or {})
+    s = state.settings
+    rule_feed: list[dict[str, Any]] = []
+    if state.rule_engine_cfg is not None:
+        from rule_engine.ledger import feed_room_state, graduation_status
+
+        rows = await state.db.recent_rule_fires(limit=8)
+        rule_ids = {str(r.get("rule_id") or "") for r in rows}
+        resolved_totals = {
+            rid: await state.db.count_rule_resolved_matches(rid) for rid in rule_ids if rid
+        }
+        for row in rows:
+            rid = str(row.get("rule_id") or "")
+            matches = resolved_totals.get(rid, 0)
+            outcome = row.get("outcome_status") or "OPEN"
+            rule_feed.append(
+                {
+                    "rule_id": row.get("rule_id"),
+                    "symbol": row.get("symbol"),
+                    "timeframe": row.get("timeframe"),
+                    "side": row.get("side"),
+                    "signal_price": row.get("signal_price"),
+                    "fired_at": row.get("fired_at"),
+                    "rule_status": graduation_status(matches),
+                    "room_state": feed_room_state(
+                        stage=str(row.get("stage") or "triggered"),
+                        outcome_status=str(outcome),
+                    ),
+                }
+            )
+    sig_rows = await state.db.recent_signals(limit=8)
+    signal_preview = [flatten_signal(r) for r in sig_rows]
+    radar_summary = None
+    if state.scheduler.last_radar is not None:
+        snap = state.scheduler.last_radar
+        radar_summary = {
+            "status": snap.status,
+            "green": snap.green,
+            "grey": snap.grey,
+            "red": snap.red,
+            "as_of": snap.as_of,
+        }
+    rules_n = 0
+    if state.rule_engine_cfg is not None:
+        rules_n = len(state.rule_engine_cfg.rules_enabled or [])
+    return build_hub_payload(
+        stats=stats,
+        data_source=s.scan_data_source if s else None,
+        paper_enabled=bool(s.paper_enabled) if s else False,
+        channel_enabled=bool(state.scheduler.channel_enabled),
+        channel_rows=list(state.scheduler.last_channel or []),
+        long_vol_enabled=bool(state.scheduler.long_vol_enabled),
+        long_vol_rows=list(state.scheduler.last_long_vol or []),
+        rule_engine_enabled=bool(state.scheduler.rule_engine_enabled),
+        rule_feed_preview=rule_feed,
+        signal_preview=signal_preview,
+        radar_summary=radar_summary,
+        rules_enabled_count=rules_n,
+    )
 
 
 @app.get("/health")
