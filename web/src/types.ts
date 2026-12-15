@@ -433,7 +433,41 @@ export type RuleCatalogEntry = {
   exit: string
 }
 
+export type PlatformHubLane = {
+  id: string
+  title: string
+  subtitle: string
+  enabled: boolean
+  count: number
+  desk_tab: string
+  api_path?: string
+  places_orders: false
+  rules_live?: number
+  channel_passes?: number
+}
+
+export type PlatformHub = {
+  places_orders: false
+  quantity: number
+  brand: { name: string; tagline: string; engine: string }
+  data_source?: string | null
+  paper_enabled: boolean
+  scanner: Record<string, unknown>
+  radar?: {
+    status?: string
+    green: number
+    grey: number
+    red: number
+    as_of?: string | null
+  } | null
+  lanes: PlatformHubLane[]
+  rule_feed_preview: Array<Record<string, unknown>>
+  signal_preview: SignalRow[]
+  docs: Record<string, string>
+}
+
 export type DeskTab =
+  | 'command'
   | 'orbit'
   | 'today'
   | 'ops'

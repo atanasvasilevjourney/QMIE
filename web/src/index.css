@@ -915,3 +915,39 @@ html[data-theme="light"] .module-card {
   margin-bottom: 0.25rem;
   border-bottom: 1px dashed var(--color-line);
 }
+
+.command-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.command-lane-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+
+.command-lane-card {
+  text-align: left;
+  padding: 1.15rem 1.25rem;
+  border-radius: 1rem;
+  border: 1px solid var(--color-line);
+  background: linear-gradient(
+    145deg,
+    color-mix(in oklab, var(--color-cyan) 6%, var(--color-panel)),
+    var(--color-surface)
+  );
+  cursor: pointer;
+  transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s;
+}
+
+.command-lane-card:hover {
+  border-color: color-mix(in oklab, var(--color-cyan) 45%, var(--color-line));
+  transform: translateY(-2px);
+  box-shadow: 0 12px 40px color-mix(in oklab, var(--color-void) 55%, transparent);
+}
+
+.command-lane-off {
+  opacity: 0.72;
+}

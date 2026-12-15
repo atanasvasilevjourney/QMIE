@@ -6,6 +6,7 @@
   "outputDirectory": "web/dist",
   "rewrites": [
     { "source": "/health", "destination": "https://qmie.onrender.com/health" },
+    { "source": "/platform/:path*", "destination": "https://qmie.onrender.com/platform/:path*" },
     { "source": "/universe", "destination": "https://qmie.onrender.com/universe" },
     { "source": "/signals", "destination": "https://qmie.onrender.com/signals" },
     { "source": "/allocation", "destination": "https://qmie.onrender.com/allocation" },

@@ -22,6 +22,7 @@ import { ChartsPanel } from './components/ChartsPanel'
 import { ScreensPanel } from './components/ScreensPanel'
 import { LevierPanel } from './components/LevierPanel'
 import { RulesPanel } from './components/RulesPanel'
+import { IskrelCommandPanel } from './components/IskrelCommandPanel'
 import { DeskShell, DeskSidebar } from './components/layout/DeskShell'
 import { PageHeader } from './components/layout/ModuleCard'
 
@@ -170,6 +171,28 @@ export default function App() {
         )}
 
         <AnimatePresence mode="wait">
+          {tab === 'command' && (
+            <motion.div
+              key="command"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.22 }}
+            >
+              <PageHeader
+                kicker="Next gen"
+                title="Command"
+                highlight="center"
+                lede="One glass dashboard for Terminal, TEMA, vol channel, flow, and combo screens. Signal-only — forward test in Journal / paper."
+              />
+              <IskrelCommandPanel
+                onNavigate={setTab}
+                universe={desk.universeCount}
+                healthOk={desk.health?.status === 'ok'}
+              />
+            </motion.div>
+          )}
+
           {tab === 'orbit' && (
             <motion.div
               key="orbit"

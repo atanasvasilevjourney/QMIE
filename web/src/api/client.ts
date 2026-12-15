@@ -92,6 +92,7 @@ async function sendJson<T>(
 
 export const api = {
   health: () => getJson<Health>('/health'),
+  platformHub: () => getJson<import('../types').PlatformHub>('/platform/hub'),
   radar: () => getJson<RadarSnapshot>('/radar'),
   radarOnce: (notify = false) =>
     sendJson<{ ok: boolean; queued?: boolean; already_running?: boolean }>(

@@ -28,6 +28,15 @@ type SortKey =
   | 'timeframe'
   | 'symbol'
 
+const SOURCE_LABELS: Record<string, string> = {
+  leaders: 'TEMA 4h',
+  channel: 'Vol channel',
+  breakouts: 'Color flip',
+  expansions: 'Coil',
+  book: 'Ranked',
+  coils: 'Radar coil',
+}
+
 const SORTS: { id: SortKey; label: string }[] = [
   { id: 'score', label: 'Score' },
   { id: 'cluster', label: 'Cluster' },
@@ -114,7 +123,7 @@ function ScreenRowCard({
           {row.adx != null && <span>ADX {row.adx.toFixed(0)}</span>}
           {row.sources.map((s) => (
             <span key={s} className="meta-chip">
-              {s}
+              {SOURCE_LABELS[s] ?? s}
             </span>
           ))}
         </div>
