@@ -24,6 +24,8 @@ services:
         value: "1"
       - key: SCAN_DATA_SOURCE
         value: okx
+      - key: SIG_MIN_ADX
+        value: "20"
       - key: DB_URL
         value: sqlite+aiosqlite:///./data/qmie.db
       - key: DISCORD_WEBHOOK_URL

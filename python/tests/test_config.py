@@ -44,6 +44,10 @@ class TestProperties:
 
 
 class TestValidateRuntime:
+    def test_sig_min_adx_frozen_default(self):
+        s = Settings(webhook_secret="x")
+        assert s.sig_min_adx == 20.0
+
     def test_default_weights_no_warning(self):
         s = Settings(webhook_secret="x")
         warnings = s.validate_runtime()

@@ -509,6 +509,7 @@ async def health() -> dict[str, Any]:
         "notifiers": {n.name: "ok" for n in state.notifiers},
         "scanner": sched_stats,
         "data_source": state.settings.scan_data_source if state.settings else None,
+        "sig_min_adx": state.settings.sig_min_adx if state.settings else None,
         "openai_configured": openai_configured(
             state.settings.openai_api_key if state.settings else None
         ),
