@@ -54,3 +54,7 @@ export function defaultTabForPersona(persona: DeskPersona): DeskTab {
   void persona
   return 'command'
 }
+
+export function labelForTab(tab: DeskTab): string {
+  return ALL.find((n) => n.id === tab)?.label ?? tab
+}

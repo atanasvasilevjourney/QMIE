@@ -37,7 +37,7 @@ export function TopBar({
   const tabs = navForPersona(persona)
   return (
     <header className="relative z-20 border-b border-line bg-void/95 backdrop-blur-md">
-      <div className="mx-auto flex max-w-[1920px] flex-col gap-3 px-4 py-3 sm:px-6">
+      <div className="mx-auto flex w-full max-w-[min(100%,2400px)] flex-col gap-3 px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="grid h-9 w-9 place-items-center rounded-lg border border-line bg-panel">
@@ -48,7 +48,7 @@ export function TopBar({
                 Iskrel Crypto
               </h1>
               <p className="text-sm text-muted">
-                Powered by QMIE engine · signal-only · manual entry · never orders
+                Trading desk v2.1 · QMIE engine · signal-only · never orders
                 {persona ? (
                   <span className="text-cyan"> · {persona === 'observer' ? 'Space Observer' : 'Spaceman'}</span>
                 ) : null}
