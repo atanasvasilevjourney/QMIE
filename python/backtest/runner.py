@@ -12,7 +12,7 @@ from typing import Optional
 
 import pandas as pd
 
-from scanner.signal_engine import ScanResult, compute_signal
+from scanner.signal_engine import ScanResult, Weights, compute_signal
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +150,10 @@ def run_backtest(
     df_base: pd.DataFrame,
     htf_rule: str,
     daily_rule: str = "1D",
+    *,
+    weights: Weights | None = None,
+    use_htf: bool = True,
+    require_tma_ema_agree: bool = False,
 ) -> list[BacktestResult]:
     """
     Walk df_base bar-by-bar from WARMUP_BARS onward.
@@ -173,19 +177,25 @@ def run_backtest(
     for i in range(WARMUP_BARS, n):
         bar_ts = df_base.index[i]
         slice_base = df_base.iloc[max(0, i - WINDOW + 1): i + 1]
-        slice_htf = df_htf.loc[:bar_ts].iloc[-WINDOW:]
+        slice_htf = df_htf.loc[:bar_ts].iloc[-WINDOW:] if use_htf else None
         slice_daily = df_daily.loc[:bar_ts]
 
         sig: Optional[ScanResult] = compute_signal(
             slice_base,
             symbol=symbol,
             timeframe=tf,
-            htf_df=slice_htf if len(slice_htf) >= 10 else None,
+            htf_df=slice_htf if slice_htf is not None and len(slice_htf) >= 10 else None,
             daily_df=slice_daily if len(slice_daily) >= 200 else None,
+            weights=weights or Weights(),
         )
 
         if sig is None or sig.grade == "REJECT" or sig.side == "NEUTRAL":
             continue
+        if require_tma_ema_agree:
+            tma_v = int(sig.components.get("tma") or 0)
+            ema_v = int(sig.components.get("ema") or 0)
+            if tma_v == 0 or ema_v == 0 or (tma_v > 0) != (ema_v > 0):
+                continue
 
         outcome, bars_to, mae_r, mfe_r = _evaluate_outcome(
             df_base, i, sig.side, sig.price, sig.take_profit, sig.stop_loss

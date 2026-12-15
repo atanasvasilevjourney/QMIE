@@ -93,6 +93,12 @@ class Weights:
                 self.sr + self.vol)
 
 
+# Two-vote slice: Triple EMA stack + close vs EMA199 only (no RSI/ADX/HTF/SR/vol bonus).
+WEIGHTS_TMA_EMA199 = Weights(
+    supertrend=20, ema=15, rsi=0, adx=0, htf=0, sr=0, vol=0,
+)
+
+
 # Module vote: -1 = sell-side support, 0 = neutral / penalty, +1 = buy-side support
 def _component(direction: int, weight: int, contribution_pct: float = 1.0) -> int:
     """Return signed weighted contribution. contribution_pct ∈ [0, 1]."""

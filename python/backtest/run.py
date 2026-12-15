@@ -16,6 +16,8 @@ from pathlib import Path
 import pandas as pd
 
 from .data_loader import load_klines
+from scanner.signal_engine import WEIGHTS_TMA_EMA199
+
 from .runner import run_backtest, results_to_dataframe
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -53,6 +55,12 @@ def _parse_args(argv=None):
     p.add_argument("--min-adx", type=float, default=0.0,
                    help="Exclude signals with ADX below this value (default: 0 = all). "
                         "Recommended: 20 — filters entries during low-trend consolidation.")
+    p.add_argument(
+        "--score",
+        choices=["full", "tma_ema199"],
+        default="full",
+        help="full = 7-component TEMA; tma_ema199 = Triple EMA stack + close vs EMA199 only",
+    )
     return p.parse_args(argv)
 
 
@@ -74,7 +82,18 @@ def main(argv=None):
         if len(df) < 350:
             print(f"skipped (only {len(df)} bars)")
             continue
-        results = run_backtest(symbol, tf, df, htf_rule=htf_rule)
+        if args.score == "tma_ema199":
+            results = run_backtest(
+                symbol,
+                tf,
+                df,
+                htf_rule=htf_rule,
+                weights=WEIGHTS_TMA_EMA199,
+                use_htf=False,
+                require_tma_ema_agree=True,
+            )
+        else:
+            results = run_backtest(symbol, tf, df, htf_rule=htf_rule)
         all_results.extend(results)
         print(f"{len(results)} signals")
 
