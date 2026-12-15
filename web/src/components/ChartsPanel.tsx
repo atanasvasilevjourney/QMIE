@@ -412,14 +412,15 @@ function PriceSvg({
             </g>
           )
         }
-        if (tr.on_ohlc === false) return <g key={tr.fill_id} />
         const eBar = barAt(tr.entry.i)
         if (!eBar) return <g key={tr.fill_id} />
         const x0 = xAt(tr.entry.i)
         const x1 = tr.exit?.i != null ? xAt(tr.exit.i) : xAt(n - 1)
+        const clipped = tr.on_ohlc === false
         const ePx = clamp(tr.entry.price, eBar.l, eBar.h)
         const xBar = tr.exit?.i != null ? barAt(tr.exit.i) : undefined
         const xPx = xBar && tr.exit ? clamp(tr.exit.price, xBar.l, xBar.h) : ePx
+        const markOpacity = clipped ? 0.82 : 1
         const win = (tr.exit?.pnl ?? 0) >= 0 && tr.exit != null
         const loss = tr.exit != null && (tr.exit.pnl ?? 0) < 0
         const link = win ? 'var(--color-lime)' : loss ? 'var(--color-magenta)' : 'var(--color-cyan)'
@@ -429,7 +430,21 @@ function PriceSvg({
         const slOk = tr.stop_loss != null && tr.stop_loss >= yMin && tr.stop_loss <= yMax
         const tpOk = tr.take_profit != null && tr.take_profit >= yMin && tr.take_profit <= yMax
         return (
-          <g key={tr.fill_id}>
+          <g key={tr.fill_id} opacity={markOpacity}>
+            {clipped && (
+              <LevelLine
+                y={y(tr.entry.price)}
+                x1={L}
+                x2={W - R}
+                color="var(--color-cyan)"
+                dash="4 5"
+                label={`ENTRY ${formatPrice(tr.entry.price)}`}
+                labelY={y(tr.entry.price) - 4}
+                W={W}
+                R={R}
+                opacity={0.9}
+              />
+            )}
             {slOk && (
               <line
                 x1={x0}

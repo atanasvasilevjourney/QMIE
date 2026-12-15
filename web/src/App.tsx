@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useQmieDesk } from './hooks/useQmieDesk'
 import { useTheme } from './hooks/useTheme'
-import type { DeskTab, ScreenRow, SignalRow } from './types'
+import type { ChartAlertLevels, DeskTab, ScreenRow, SignalRow } from './types'
 import { Scene3D } from './components/Scene3D'
 import { TopBar } from './components/TopBar'
 import { RadarPanel } from './components/RadarPanel'
@@ -30,7 +30,11 @@ export default function App() {
   const [personaGateOpen, setPersonaGateOpen] = useState(false)
   const { persona, setPersona } = usePersona()
   const [selected, setSelected] = useState<SignalRow | null>(null)
-  const [chartFocus, setChartFocus] = useState<{ symbol: string; timeframe?: string } | null>(null)
+  const [chartFocus, setChartFocus] = useState<{
+    symbol: string
+    timeframe?: string
+    alertLevels?: ChartAlertLevels | null
+  } | null>(null)
   const [busy, setBusy] = useState(false)
   const [radarMsg, setRadarMsg] = useState<string | null>(null)
   const desk = useQmieDesk()
@@ -102,8 +106,12 @@ export default function App() {
     })
   }
 
-  const goChart = (symbol: string, timeframe?: string) => {
-    setChartFocus({ symbol, timeframe })
+  const goChart = (
+    symbol: string,
+    timeframe?: string,
+    alertLevels?: ChartAlertLevels | null,
+  ) => {
+    setChartFocus({ symbol, timeframe, alertLevels: alertLevels ?? null })
     setTab('charts')
   }
 
@@ -351,6 +359,7 @@ export default function App() {
                 focusSymbol={chartFocus?.symbol}
                 focusTimeframe={chartFocus?.timeframe}
                 fills={desk.fills}
+                alertLevels={chartFocus?.alertLevels ?? null}
               />
             </motion.div>
           )}

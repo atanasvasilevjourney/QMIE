@@ -656,7 +656,7 @@ export type PaperSnapshot = {
   closed_pnl: number
 }
 
-export type ScreenView = 'all' | 'leaders' | 'coils' | 'breakouts' | 'expansions' | 'book'
+export type ScreenView = 'all' | 'leaders' | 'coils' | 'breakouts' | 'expansions' | 'channel' | 'book'
 
 export type ScreenRow = {
   symbol: string

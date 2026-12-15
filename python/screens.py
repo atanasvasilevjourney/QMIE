@@ -9,6 +9,7 @@ Sources (already on the desk):
   * Daily color-flip (spot GREY→GREEN / GREY→RED)
   * Radar tight coils
   * Ranked book slots
+  * Channel Donchian + ATR (volatility breakout / MR) from last scan + stored alerts
 
 Not a CAN SLIM filter DSL. Does not retune W_*. Does not place orders.
 quantity is always 0.
@@ -21,7 +22,7 @@ from typing import Any, Optional
 from improve.checklist import atr_pct_of, flatten_signal, radar_color_for
 from scanner.allocator import cluster_of
 
-VIEWS = ("all", "leaders", "expansions", "coils", "breakouts", "book")
+VIEWS = ("all", "leaders", "expansions", "coils", "breakouts", "channel", "book")
 _TF_RANK = {"4h": 3, "1h": 2, "1d": 1}
 
 
@@ -82,8 +83,21 @@ def _is_breakout(flat: dict[str, Any]) -> bool:
     )
 
 
+def _is_channel(flat: dict[str, Any]) -> bool:
+    if _is_exit(flat):
+        return False
+    strat = _s(flat.get("strategy"))
+    setup = _s(flat.get("setup_type")).lower()
+    reason = _s(flat.get("reason"))
+    return (
+        "Channel" in strat
+        or setup.startswith("channel_")
+        or reason.startswith("channel_")
+    )
+
+
 def _is_tema_aa(flat: dict[str, Any]) -> bool:
-    if _is_exit(flat) or _is_breakout(flat) or _is_expansion(flat):
+    if _is_exit(flat) or _is_breakout(flat) or _is_expansion(flat) or _is_channel(flat):
         return False
     grade = _s(flat.get("grade"))
     if grade not in ("A", "A+"):
@@ -112,6 +126,8 @@ def _display_rank(sources: set[str], tf: str) -> tuple[int, int]:
         src += 25
     if "breakouts" in sources:
         src += 20
+    if "channel" in sources:
+        src += 22
     if "book" in sources:
         src += 10
     if "coils" in sources:
@@ -178,6 +194,7 @@ def build_screens(
     signals: list[dict[str, Any]],
     radar: Optional[dict[str, Any]] = None,
     allocation: Optional[dict[str, Any]] = None,
+    channel_rows: Optional[list[dict[str, Any]]] = None,
     view: str = "all",
 ) -> dict[str, Any]:
     """OR of TEMA A/A+ ∪ daily expansion ∪ color-flip ∪ coils ∪ book, then unique(symbol)."""
@@ -227,6 +244,26 @@ def build_screens(
         _paint_radar(cur, radar_idx.get(sym))
         return cur
 
+    for ch in channel_rows or []:
+        sym = _s(ch.get("symbol")).upper()
+        if not sym:
+            continue
+        mode = _s(ch.get("mode")).lower()
+        extra = {
+            "side": _s(ch.get("side")).upper() or None,
+            "signal_price": _f(ch.get("signal_price")),
+            "stop_loss": _f(ch.get("stop_loss")),
+            "take_profit": _f(ch.get("take_profit")),
+            "adx": _f(ch.get("adx")),
+            "channel_mode": mode or None,
+        }
+        if mode == "breakout":
+            extra["is_channel_breakout"] = True
+        elif mode == "mean_reversion":
+            extra["is_channel_mr"] = True
+        tf = _s(ch.get("timeframe")).lower() or "4h"
+        upsert(sym, sources=["channel"], tf=tf, extra=extra)
+
     for raw in signals:
         flat = flatten_signal(raw)
         sym = _s(flat.get("symbol")).upper()
@@ -240,6 +277,8 @@ def build_screens(
             src.append("expansions")
         if _is_breakout(flat):
             src.append("breakouts")
+        if _is_channel(flat):
+            src.append("channel")
         if not src:
             continue
         extra = {
@@ -380,8 +419,9 @@ def build_screens(
         "modal_cluster": modal,
         "source_counts": dict(counts_src),
         "note": (
-            "OR of leveraged TEMA A/A+ ∪ spot daily expansion ∪ color-flip ∪ coils ∪ book, unique(symbol). "
-            "Leaders view is 4h A/A+ leverage. Expansions view is spot 1D coil-UP/DOWN. Never orders."
+            "OR of leveraged TEMA A/A+ ∪ spot daily expansion ∪ color-flip ∪ channel vol breakout ∪ coils ∪ book, "
+            "unique(symbol). Leaders = 4h A/A+. Expansions = spot 1D coil. Channel = Donchian+ATR from last scan. "
+            "Never orders."
         ),
         "rows": visible,
     }

@@ -193,3 +193,36 @@ def test_book_weight_survives_leaders_merge():
 def test_unknown_view_raises():
     with pytest.raises(ValueError, match="view"):
         build_screens(signals=[], view="canslim")
+
+
+def test_channel_view_from_scan_and_stored_signal():
+    ch_row = {
+        "symbol": "SOLUSDT",
+        "timeframe": "4h",
+        "mode": "breakout",
+        "side": "BUY",
+        "signal_price": 180.0,
+        "stop_loss": 175.0,
+        "take_profit": 192.0,
+        "adx": 26.0,
+    }
+    sig = _sig(
+        id=3,
+        symbol="SOLUSDT",
+        strategy="QMIE-ChannelBreakout-4h",
+        grade="",
+        timeframe="4h",
+        side="BUY",
+        signal_price=181.0,
+        stop_loss=176.0,
+        take_profit=193.0,
+        reason="channel_breakout_up",
+    )
+    out = build_screens(signals=[sig], channel_rows=[ch_row], view="channel")
+    assert out["count"] == 1
+    row = out["rows"][0]
+    assert row["symbol"] == "SOLUSDT"
+    assert "channel" in row["sources"]
+    assert row["stop_loss"] == 176.0
+    assert row["signal_id"] == 3
+    assert row.get("is_channel_breakout") is True

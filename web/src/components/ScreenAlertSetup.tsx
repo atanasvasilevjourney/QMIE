@@ -50,6 +50,12 @@ export function ScreenAlertSetup({
   const tp = row?.take_profit ?? null
   const side = row?.side ?? fill?.side ?? null
   const rr = riskReward(side, entry, sl, tp)
+  const colorFlipNoStop =
+    row?.sources?.includes('breakouts') &&
+    !row?.sources?.includes('expansions') &&
+    !row?.sources?.includes('leaders') &&
+    sl == null &&
+    tp == null
 
   const driftPct =
     entry != null && lastClose != null && entry > 0 ? ((lastClose - entry) / entry) * 100 : null
@@ -82,10 +88,39 @@ export function ScreenAlertSetup({
         </div>
       }
     >
+      {colorFlipNoStop && (
+        <p className="mb-3 text-sm text-amber">
+          Spot day-1 GREY→GREEN/RED (color-flip) has no scanner stop or target. Coil expansions show SL at the prior
+          box; leveraged TEMA A/A+ prints ATR SL/TP. Journal a stop to forward-test R.
+        </p>
+      )}
+
       <div className="alert-level-grid">
         <StatTile label="Entry (signal)" value={formatPrice(entry)} hint="Closed bar at alert" tone="cyan" />
-        <StatTile label="Stop loss" value={formatPrice(sl)} hint={rr.riskPct != null ? `Risk ${formatPct(rr.riskPct)}` : undefined} tone="magenta" />
-        <StatTile label="Take profit" value={formatPrice(tp)} hint={rr.rewardPct != null ? `Target ${formatPct(rr.rewardPct)}` : undefined} tone="lime" />
+        <StatTile
+          label="Stop loss"
+          value={formatPrice(sl)}
+          hint={
+            colorFlipNoStop
+              ? 'No printed stop on color-flip'
+              : rr.riskPct != null
+                ? `Risk ${formatPct(rr.riskPct)}`
+                : undefined
+          }
+          tone="magenta"
+        />
+        <StatTile
+          label="Take profit"
+          value={formatPrice(tp)}
+          hint={
+            colorFlipNoStop
+              ? 'No printed target on color-flip'
+              : rr.rewardPct != null
+                ? `Target ${formatPct(rr.rewardPct)}`
+                : undefined
+          }
+          tone="lime"
+        />
         <StatTile
           label="R multiple"
           value={rr.rr != null ? `${rr.rr.toFixed(2)}R` : '—'}
