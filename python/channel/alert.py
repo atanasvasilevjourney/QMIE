@@ -8,9 +8,16 @@ from channel.signals import ChannelSetup
 
 def setup_to_tvsignal(setup: ChannelSetup) -> TVSignal:
     tf = setup.timeframe.lower()
-    mode_label = "Breakout" if setup.mode == "breakout" else "MR"
+    if setup.mode == "rgd":
+        mode_label = "RGD"
+        setup_type = "channel_rgd"
+    elif setup.mode == "breakout":
+        mode_label = "Breakout"
+        setup_type = "channel_breakout"
+    else:
+        mode_label = "MR"
+        setup_type = "channel_mr"
     strategy = f"QMIE-Channel{mode_label}-{tf}"
-    setup_type = "channel_breakout" if setup.mode == "breakout" else "channel_mr"
     bar_ms = int(setup.bar_ts.value // 1_000_000)
     f = setup.features
     return TVSignal(

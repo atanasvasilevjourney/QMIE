@@ -57,11 +57,16 @@ def run_channel_backtest(
         return []
 
     feats = build_feature_frame(df, cfg)
+    rgd_feats = None
+    if "rgd" in modes:
+        from channel.rgd import build_rgd_frame
+
+        rgd_feats = build_rgd_frame(df, tf, cfg.rgd)
     rows: list[ChannelBacktestRow] = []
     start = cfg.min_bars
 
     for i in range(start, len(feats)):
-        setup: ChannelSetup | None = pick_setup(symbol, tf, feats, i, cfg, modes)
+        setup: ChannelSetup | None = pick_setup(symbol, tf, feats, i, cfg, modes, rgd_feats=rgd_feats)
         if setup is None:
             continue
         side_s = setup.side.value

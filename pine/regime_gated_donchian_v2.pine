@@ -1,0 +1,236 @@
+// @version=6
+// Regime-Gated Donchian v2 [RGD] — TradingView reference (QMIE parallel lane: python/channel/rgd.py)
+// Adaptive Donchian breakout + HTF liquidity tension regime + price-time correlation
+// + volume acceptance + ER gate, with R-multiple management and risk-based sizing.
+strategy("Regime-Gated Donchian v2 [RGD]", shorttitle="RGD2", overlay=true,
+         initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=100,
+         commission_type=strategy.commission.percent, commission_value=0.05, slippage=2)
+
+// ─── Inputs ────────────────────────────────────────────────────────────────
+gT = "Trade"
+gB = "Breakout & Regime"
+gF = "Filters"
+gD = "Adaptive Defense"
+gR = "Risk"
+gS = "Style"
+
+string dirMode = input.string("Long & Short", "Direction", options=["Long & Short", "Long Only", "Short Only"], group=gT)
+bool   usePull = input.bool(true, "Midpoint pullback re-entries", group=gT)
+int    cooldown = input.int(5, "Pullback cooldown (bars after exit)", minval=0, group=gT)
+
+int    brkFast = input.int(14, "Breakout length (calm)", minval=2, group=gB)
+int    brkSlow = input.int(34, "Breakout length (volatile)", minval=3, group=gB)
+int    atrLen  = input.int(14, "ATR length", minval=2, group=gB)
+int    rankLen = input.int(100, "Volatility rank window", minval=20, group=gB)
+float  rankCut = input.float(50.0, "High-vol percentile", minval=10, maxval=90, group=gB)
+int    erLen   = input.int(10, "Efficiency length", minval=2, group=gB)
+float  erMin   = input.float(0.30, "Min efficiency to enter", minval=0.05, maxval=0.95, step=0.05, group=gB)
+float  brkBuf  = input.float(0.10, "Breakout buffer (x ATR)", minval=0.0, step=0.05, group=gB)
+
+bool   useTen   = input.bool(true, "HTF liquidity tension filter", group=gF)
+string htfIn    = input.timeframe("240", "HTF (used if Auto is off)", group=gF)
+bool   autoHTF  = input.bool(true, "Auto HTF from chart timeframe", group=gF)
+int    buildLen = input.int(6, "Tension build length", minval=1, maxval=100, group=gF)
+int    relLen   = input.int(20, "Tension release length", minval=1, maxval=100, group=gF)
+float  maxTen   = input.float(8.25, "Maximum tension", minval=0.25, maxval=10.0, step=0.25, group=gF)
+float  tenTh    = input.float(0.20, "Tension threshold", minval=0.05, maxval=2.0, step=0.05, group=gF)
+bool   useCorr  = input.bool(true, "Price-time correlation filter", group=gF)
+int    corrLen  = input.int(30, "Correlation length", minval=5, group=gF)
+float  corrMin  = input.float(0.25, "Min |correlation|", minval=0.0, maxval=0.95, step=0.05, group=gF)
+bool   useVol   = input.bool(true, "Volume acceptance filter", group=gF)
+float  volMin   = input.float(1.0, "Min relative volume (breakouts)", minval=0.1, step=0.1, group=gF)
+
+int    defFast = input.int(8, "Fast defense length", minval=2, group=gD)
+int    defSlow = input.int(21, "Slow defense length", minval=3, group=gD)
+int    accLen  = input.int(6, "Acceptance smoothing", minval=1, group=gD)
+float  maxDepth = input.float(0.70, "Max defense depth", minval=0, maxval=1, step=0.05, group=gD)
+
+float  riskPct = input.float(1.0, "Risk per trade (% equity)", minval=0.1, maxval=10, step=0.1, group=gR)
+float  maxStopATR = input.float(2.5, "Max initial stop (x ATR)", minval=0.5, step=0.25, group=gR)
+float  minStopATR = input.float(0.5, "Min initial stop (x ATR)", minval=0.1, step=0.1, group=gR)
+float  tp1R    = input.float(2.0, "Target 1 (R)", minval=0.5, step=0.5, group=gR)
+float  tp1Pct  = input.float(50.0, "Close at target 1 (%)", minval=10, maxval=90, step=5, group=gR)
+
+color  colBull = input.color(color.aqua, "Bull", inline="c", group=gS)
+color  colBear = input.color(color.orange, "Bear", inline="c", group=gS)
+bool   showTbl = input.bool(true, "Show info table", group=gS)
+
+// ─── Helpers ───────────────────────────────────────────────────────────────
+autoTF() =>
+    s = timeframe.in_seconds(timeframe.period)
+    s < 900 ? "60" : s < 3600 ? "240" : s < 86400 ? "1D" : s < 604800 ? "1W" : "1M"
+
+tensionStep(prev, tgt, b, r, cap) =>
+    sameDir  = prev == 0 or tgt == 0 or math.sign(prev) == math.sign(tgt)
+    building = sameDir and math.abs(tgt) > math.abs(prev)
+    a = building ? 2.0 / (b + 1.0) : 2.0 / (r + 1.0)
+    math.max(-cap, math.min(cap, prev + a * (tgt - prev)))
+
+// ─── Volatility regime ─────────────────────────────────────────────────────
+float atr     = ta.atr(atrLen)
+float volRank = ta.percentrank(atr / close, rankLen)
+bool  highVol = volRank > rankCut
+
+// ─── Adaptive breakout channel ─────────────────────────────────────────────
+float upFast = ta.highest(high[1], brkFast)
+float loFast = ta.lowest(low[1], brkFast)
+float upSlow = ta.highest(high[1], brkSlow)
+float loSlow = ta.lowest(low[1], brkSlow)
+float entUp  = highVol ? upSlow : upFast
+float entLo  = highVol ? loSlow : loFast
+float mid    = (entUp + entLo) * 0.5
+float chanW  = math.max(entUp - entLo, syminfo.mintick)
+
+// ─── Path efficiency ───────────────────────────────────────────────────────
+float noise = math.sum(math.abs(ta.change(close)), erLen)
+float er    = ta.ema(noise > syminfo.mintick ? math.abs(close - close[erLen]) / noise : 0.0, 3)
+bool  erOk  = er >= erMin
+
+// ─── HTF liquidity tension (previous HTF bar, no repaint) ──────────────────
+string htf = autoHTF ? autoTF() : htfIn
+[hh, ll] = request.security(syminfo.tickerid, htf, [high[1], low[1]], lookahead = barmerge.lookahead_on)
+float hr  = hh - ll
+bool  hOk = not na(hh) and not na(ll) and hr > 0
+float hm  = (hh + ll) * 0.5
+float np  = hOk ? 2.0 * (close - hm) / math.max(hr, syminfo.mintick) : na
+float tg  = math.max(-maxTen, math.min(maxTen, not na(np) ? np * er : 0.0))
+var float tension = 0.0
+tension := tensionStep(nz(tension[1], 0.0), tg, buildLen, relLen, maxTen)
+int rg = tension >= tenTh ? 1 : tension <= -tenTh ? -1 : 0
+
+// ─── Price-time correlation & volume ───────────────────────────────────────
+float corr   = nz(ta.correlation(close, bar_index, corrLen), 0.0)
+bool  hasVol = not na(volume) and volume > 0
+float relVol = hasVol ? volume / ta.sma(volume, 20) : 1.0
+bool  volOk  = not useVol or not hasVol or relVol >= volMin
+
+bool bullOk = (not useTen or rg == 1)  and (not useCorr or corr >= corrMin)
+bool bearOk = (not useTen or rg == -1) and (not useCorr or corr <= -corrMin)
+
+// ─── Acceptance-weighted trailing defense ──────────────────────────────────
+float fH = ta.highest(high[1], defFast)
+float fL = ta.lowest(low[1], defFast)
+float sH = ta.highest(high[1], defSlow)
+float sL = ta.lowest(low[1], defSlow)
+
+float pos        = math.max(0.0, math.min(1.0, (close - entLo) / chanW))
+float acceptance = ta.ema(pos, accLen)
+float bullQ      = math.max(0.0, math.min(1.0, (acceptance - 0.35) / 0.55))
+float bearQ      = math.max(0.0, math.min(1.0, (0.65 - acceptance) / 0.55))
+float defL = math.max(fL, sL) * (1 - maxDepth * bullQ) + math.min(fL, sL) * (maxDepth * bullQ)
+float defS = math.min(fH, sH) * (1 - maxDepth * bearQ) + math.max(fH, sH) * (maxDepth * bearQ)
+
+// ─── State ─────────────────────────────────────────────────────────────────
+var int   state    = 0
+var float stopLvl  = na
+var float tp1Lvl   = na
+var float entryRef = na
+var bool  tp1Hit   = false
+var int   lastCT   = 0
+var int   lastExit = -9999
+
+if strategy.closedtrades > lastCT
+    lastCT   := strategy.closedtrades
+    lastExit := bar_index
+
+bool ready  = not na(entUp) and not na(entLo) and not na(defL) and not na(defS) and not na(er) and not na(atr)
+bool flat   = strategy.position_size == 0
+bool allowL = dirMode != "Short Only"
+bool allowS = dirMode != "Long Only"
+bool coolOk = bar_index - lastExit > cooldown
+int  prevState = state
+
+bool longBrk   = ready and close > entUp + brkBuf * atr and erOk and bullOk and volOk and prevState != 1
+bool shortBrk  = ready and close < entLo - brkBuf * atr and erOk and bearOk and volOk and prevState != -1
+bool longPull  = usePull and ready and prevState == 1  and flat and coolOk and bullOk and erOk and low <= mid and close > mid and close > open
+bool shortPull = usePull and ready and prevState == -1 and flat and coolOk and bearOk and erOk and high >= mid and close < mid and close < open
+
+if longBrk
+    state := 1
+else if shortBrk
+    state := -1
+else if state == 1 and close < defL
+    state := 0
+else if state == -1 and close > defS
+    state := 0
+
+// ─── Trade management ──────────────────────────────────────────────────────
+if strategy.position_size > 0
+    if high >= tp1Lvl
+        tp1Hit := true
+    stopLvl := math.max(stopLvl, defL)
+    if tp1Hit
+        stopLvl := math.max(stopLvl, entryRef)
+    strategy.exit("L-TP1", "Long", qty_percent=tp1Pct, limit=tp1Lvl, stop=stopLvl)
+    strategy.exit("L-Trail", "Long", stop=stopLvl)
+
+if strategy.position_size < 0
+    if low <= tp1Lvl
+        tp1Hit := true
+    stopLvl := math.min(stopLvl, defS)
+    if tp1Hit
+        stopLvl := math.min(stopLvl, entryRef)
+    strategy.exit("S-TP1", "Short", qty_percent=tp1Pct, limit=tp1Lvl, stop=stopLvl)
+    strategy.exit("S-Trail", "Short", stop=stopLvl)
+
+// ─── Entries ───────────────────────────────────────────────────────────────
+if (longBrk or longPull) and allowL
+    float rawStop = math.max(defL, close - maxStopATR * atr)
+    float stp     = math.min(rawStop, close - minStopATR * atr)
+    float rd      = close - stp
+    if rd > 0
+        float q = math.min(strategy.equity * riskPct / 100.0 / rd, strategy.equity / close)
+        stopLvl  := stp
+        entryRef := close
+        tp1Lvl   := close + tp1R * rd
+        tp1Hit   := false
+        strategy.entry("Long", strategy.long, qty=q)
+
+if (shortBrk or shortPull) and allowS
+    float rawStop = math.min(defS, close + maxStopATR * atr)
+    float stp     = math.max(rawStop, close + minStopATR * atr)
+    float rd      = stp - close
+    if rd > 0
+        float q = math.min(strategy.equity * riskPct / 100.0 / rd, strategy.equity / close)
+        stopLvl  := stp
+        entryRef := close
+        tp1Lvl   := close - tp1R * rd
+        tp1Hit   := false
+        strategy.entry("Short", strategy.short, qty=q)
+
+if state == -1 and not allowS and strategy.position_size > 0
+    strategy.close("Long", comment="Trend flip")
+if state == 1 and not allowL and strategy.position_size < 0
+    strategy.close("Short", comment="Trend flip")
+
+// ─── Visuals ───────────────────────────────────────────────────────────────
+color stCol = state == 1 ? colBull : state == -1 ? colBear : color.gray
+float activeDef = state == 1 ? defL : state == -1 ? defS : na
+
+pU = plot(entUp, "Upper channel", color=color.new(stCol, 60))
+pL = plot(entLo, "Lower channel", color=color.new(stCol, 60))
+fill(pU, pL, color=color.new(stCol, 92), title="Channel fill")
+plot(mid, "Midpoint", color=color.new(stCol, 75), style=plot.style_circles)
+plot(activeDef, "Adaptive defense", color=stCol, linewidth=2, style=plot.style_linebr)
+barcolor(state == 0 ? na : color.new(stCol, erOk ? 0 : 65))
+
+plotshape(longBrk and allowL,   "Long breakout",  shape.triangleup,   location.belowbar, color=colBull, size=size.small)
+plotshape(shortBrk and allowS,  "Short breakout", shape.triangledown, location.abovebar, color=colBear, size=size.small)
+plotshape(longPull and allowL,  "Long pullback",  shape.circle, location.belowbar, color=color.new(colBull, 30), size=size.tiny)
+plotshape(shortPull and allowS, "Short pullback", shape.circle, location.abovebar, color=color.new(colBear, 30), size=size.tiny)
+
+var table tbl = table.new(position.top_right, 2, 6, bgcolor=color.new(color.black, 30), border_width=1, border_color=color.new(color.gray, 70))
+if showTbl and barstate.islast
+    color rgCol = rg == 1 ? colBull : rg == -1 ? colBear : color.gray
+    table.cell(tbl, 0, 0, "Trend", text_color=color.white, text_size=size.small)
+    table.cell(tbl, 1, 0, state == 1 ? "Bull" : state == -1 ? "Bear" : "None", text_color=stCol, text_size=size.small)
+    table.cell(tbl, 0, 1, "Vol regime", text_color=color.white, text_size=size.small)
+    table.cell(tbl, 1, 1, highVol ? "High" : "Low", text_color=color.white, text_size=size.small)
+    table.cell(tbl, 0, 2, "Efficiency", text_color=color.white, text_size=size.small)
+    table.cell(tbl, 1, 2, str.tostring(er, "0.00"), text_color=erOk ? color.lime : color.red, text_size=size.small)
+    table.cell(tbl, 0, 3, "HTF tension", text_color=color.white, text_size=size.small)
+    table.cell(tbl, 1, 3, str.tostring(tension, "0.00"), text_color=rgCol, text_size=size.small)
+    table.cell(tbl, 0, 4, "Correlation", text_color=color.white, text_size=size.small)
+    table.cell(tbl, 1, 4, str.tostring(corr, "0.00"), text_color=color.white, text_size=size.small)
+    table.cell(tbl, 0, 5, "HTF", text_color=color.white, text_size=size.small)
+    table.cell(tbl, 1, 5, htf, text_color=color.white, text_size=size.small)

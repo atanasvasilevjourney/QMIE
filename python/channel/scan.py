@@ -22,16 +22,21 @@ def scan_symbol(
     work = closed_slice(df, drop_forming=drop_forming)
     if len(work) < cfg.min_bars:
         return None
-    norm_modes: tuple[ChannelMode, ...] = tuple(
-        m for m in modes if m in ("breakout", "mean_reversion")
-    )
+    allowed = ("breakout", "mean_reversion", "rgd")
+    norm_modes: tuple[ChannelMode, ...] = tuple(m for m in modes if m in allowed)
     if not norm_modes:
         return None
     feats = build_feature_frame(work, cfg)
+    rgd_feats = None
+    if "rgd" in norm_modes:
+        from channel.rgd import build_rgd_frame
+
+        tf = timeframe.lower()
+        rgd_feats = build_rgd_frame(work, tf, cfg.rgd)
     i = len(feats) - 1
     if i < 1:
         return None
-    return pick_setup(symbol, timeframe.lower(), feats, i, cfg, norm_modes)
+    return pick_setup(symbol, timeframe.lower(), feats, i, cfg, norm_modes, rgd_feats=rgd_feats)
 
 
 def setup_to_row(setup: ChannelSetup, *, alert: bool) -> dict:

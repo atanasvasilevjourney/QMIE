@@ -42,7 +42,7 @@ def _parse_args(argv=None):
         "--modes",
         nargs="+",
         default=["breakout", "mean_reversion"],
-        choices=["breakout", "mean_reversion"],
+        choices=["breakout", "mean_reversion", "rgd"],
     )
     p.add_argument(
         "--start",

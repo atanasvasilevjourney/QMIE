@@ -9,7 +9,7 @@ import pandas as pd
 from channel.config import ChannelConfig
 from models import Side
 
-ChannelMode = Literal["breakout", "mean_reversion"]
+ChannelMode = Literal["breakout", "mean_reversion", "rgd"]
 
 
 @dataclass(frozen=True)
@@ -196,8 +196,16 @@ def pick_setup(
     i: int,
     cfg: ChannelConfig,
     modes: tuple[ChannelMode, ...],
+    *,
+    rgd_feats: pd.DataFrame | None = None,
 ) -> Optional[ChannelSetup]:
     candidates: list[ChannelSetup] = []
+    if "rgd" in modes and rgd_feats is not None and not rgd_feats.empty:
+        from channel.rgd import eval_rgd
+
+        s = eval_rgd(symbol, timeframe, rgd_feats, i, cfg)
+        if s:
+            candidates.append(s)
     if "breakout" in modes:
         s = eval_breakout(symbol, timeframe, feats, i, cfg)
         if s:
@@ -210,8 +218,9 @@ def pick_setup(
         return None
     if len(candidates) == 1:
         return candidates[0]
-    # Prefer breakout when both fire on the same bar.
-    for c in candidates:
-        if c.mode == "breakout":
-            return c
+    # Prefer RGD / breakout when multiple modes fire on one bar.
+    for mode in ("rgd", "breakout"):
+        for c in candidates:
+            if c.mode == mode:
+                return c
     return candidates[0]
