@@ -537,8 +537,13 @@ async def get_screens(view: str = "all") -> dict[str, Any]:
     allocation = None
     if state.scheduler.last_allocation is not None:
         allocation = state.scheduler.last_allocation.as_dict()
+    channel_rows = list(state.scheduler.last_channel or [])
     return build_screens(
-        signals=signals, radar=radar, allocation=allocation, view=v,
+        signals=signals,
+        radar=radar,
+        allocation=allocation,
+        channel_rows=channel_rows,
+        view=v,
     )
 
 

@@ -13,6 +13,7 @@ const VIEWS: { id: ScreenView | 'focus'; label: string }[] = [
   { id: 'expansions', label: 'Expansions (spot)' },
   { id: 'coils', label: 'Coils' },
   { id: 'breakouts', label: 'Breakouts' },
+  { id: 'channel', label: 'Vol channel' },
   { id: 'book', label: 'Book' },
   { id: 'focus', label: 'Focus' },
 ]
@@ -39,6 +40,7 @@ const SORTS: { id: SortKey; label: string }[] = [
 ]
 
 function screenChartTf(r: { timeframe?: string | null; sources?: string[] }, view: string): string {
+  if (view === 'channel') return r.timeframe || '4h'
   if (view === 'breakouts' || view === 'coils' || view === 'expansions') return '1d'
   if (r.sources?.includes('expansions') && !r.sources?.includes('leaders')) return '1d'
   if (r.sources?.includes('breakouts') && !r.sources?.includes('leaders')) return '1d'
@@ -144,7 +146,7 @@ export function ScreensPanel({
 }: {
   lastSync?: number | null
   fills: JournalFill[]
-  onChart: (symbol: string, timeframe?: string) => void
+  onChart: (symbol: string, timeframe?: string, alertLevels?: ChartAlertLevels | null) => void
   onTrackManual?: (row: ScreenRow) => void
 }) {
   const [view, setView] = useState<ScreenView | 'focus'>('all')
@@ -231,12 +233,12 @@ export function ScreensPanel({
         setCursor((c) => Math.max(0, c - 1))
       } else if (e.key === 'Enter' && selected) {
         e.preventDefault()
-        onChart(selected.symbol, screenChartTf(selected, view))
+        onChart(selected.symbol, screenChartTf(selected, view), alertLevels)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [visible.length, selected, focus, onChart, view])
+  }, [visible.length, selected, focus, onChart, view, alertLevels])
 
   const clickSort = (k: SortKey) => {
     if (sort === k) setAsc((a) => !a)
@@ -309,7 +311,7 @@ export function ScreensPanel({
           lastClose={lastClose}
           onViewChart={
             selected
-              ? () => onChart(selected.symbol, screenChartTf(selected, view))
+              ? () => onChart(selected.symbol, screenChartTf(selected, view), alertLevels)
               : undefined
           }
           onTrackManual={
