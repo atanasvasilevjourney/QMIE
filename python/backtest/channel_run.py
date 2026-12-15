@@ -83,7 +83,7 @@ def main(argv=None) -> None:
         except Exception as e:
             print(f"load error: {e}")
             continue
-        if len(df) < cfg.min_bars + 10:
+        if len(df) < cfg.min_bars_for_modes(modes) + 10:
             print(f"skip ({len(df)} bars)")
             continue
         rows = run_channel_backtest(
