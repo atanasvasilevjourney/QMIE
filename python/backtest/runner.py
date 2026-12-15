@@ -154,6 +154,9 @@ def run_backtest(
     weights: Weights | None = None,
     use_htf: bool = True,
     require_tma_ema_agree: bool = False,
+    tma_fast: int = 9,
+    tma_mid: int = 90,
+    tma_slow: int = 199,
 ) -> list[BacktestResult]:
     """
     Walk df_base bar-by-bar from WARMUP_BARS onward.
@@ -187,6 +190,9 @@ def run_backtest(
             htf_df=slice_htf if slice_htf is not None and len(slice_htf) >= 10 else None,
             daily_df=slice_daily if len(slice_daily) >= 200 else None,
             weights=weights or Weights(),
+            tma_fast=tma_fast,
+            tma_mid=tma_mid,
+            tma_slow=tma_slow,
         )
 
         if sig is None or sig.grade == "REJECT" or sig.side == "NEUTRAL":

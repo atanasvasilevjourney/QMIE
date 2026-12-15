@@ -124,6 +124,9 @@ def compute_signal(
     weights: Weights = Weights(),
     sl_atr_mult: float = 1.5,
     tp_atr_mult: float = 2.5,
+    tma_fast: int = 9,
+    tma_mid: int = 90,
+    tma_slow: int = 199,
 ) -> Optional[ScanResult]:
     """
     Returns a ScanResult on every confirmed bar (even REJECT). Returns
@@ -137,7 +140,9 @@ def compute_signal(
     last_ts = df.index[-1]
 
     # ─── 1. Triple EMA stack (9 / 90 / 199) ──────────────────────────────
-    d1, d2, d3, agreement, e_fast, e_mid, e_slow = triple_ema_dir(close)
+    d1, d2, d3, agreement, e_fast, e_mid, e_slow = triple_ema_dir(
+        close, fast=tma_fast, mid=tma_mid, slow=tma_slow,
+    )
     if len(e_slow) == 0 or pd.isna(e_slow.iloc[-1]):
         return None
     # Direction = sign(agreement); contribution scales with magnitude.
@@ -198,7 +203,9 @@ def compute_signal(
     htf_d, htf_c = 0, 0.0
     if htf_df is not None and len(htf_df) >= 220:
         # On HTF: TMA stack same direction AND close above/below EMA199.
-        _, _, _, htf_agree, _, _, htf_slow = triple_ema_dir(htf_df["close"])
+        _, _, _, htf_agree, _, _, htf_slow = triple_ema_dir(
+            htf_df["close"], fast=tma_fast, mid=tma_mid, slow=tma_slow,
+        )
         if len(htf_slow) and not pd.isna(htf_slow.iloc[-1]):
             htf_close = float(htf_df["close"].iloc[-1])
             htf_above_ema = htf_close > float(htf_slow.iloc[-1])
