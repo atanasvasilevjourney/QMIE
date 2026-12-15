@@ -84,8 +84,13 @@ class ChannelConfig(BaseModel):
     @property
     def min_bars(self) -> int:
         f = self.features
-        base = max(f.donchian_len, f.ema_len, f.atr_len, f.adx_len) + 5
-        return max(base, self.rgd.warmup_bars)
+        return max(f.donchian_len, f.ema_len, f.atr_len, f.adx_len) + 5
+
+    def min_bars_for_modes(self, modes: tuple[str, ...] | list[str]) -> int:
+        base = self.min_bars
+        if "rgd" in modes:
+            return max(base, self.rgd.warmup_bars)
+        return base
 
 
 def load_channel_config(path: Path) -> ChannelConfig:

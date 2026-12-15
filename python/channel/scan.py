@@ -20,11 +20,11 @@ def scan_symbol(
     drop_forming: bool = True,
 ) -> Optional[ChannelSetup]:
     work = closed_slice(df, drop_forming=drop_forming)
-    if len(work) < cfg.min_bars:
-        return None
     allowed = ("breakout", "mean_reversion", "rgd")
     norm_modes: tuple[ChannelMode, ...] = tuple(m for m in modes if m in allowed)
     if not norm_modes:
+        return None
+    if len(work) < cfg.min_bars_for_modes(norm_modes):
         return None
     feats = build_feature_frame(work, cfg)
     rgd_feats = None
