@@ -1,4 +1,5 @@
-import { navForPersona } from '../deskNav'
+import { useEffect, useState } from 'react'
+import { navGroupsForPersona } from '../deskNav'
 import type { DeskPersona } from '../hooks/usePersona'
 import type { DeskTab, DeskTheme } from '../types'
 
@@ -34,7 +35,13 @@ export function TopBar({
   onTheme: () => void
 }) {
   const light = theme === 'light'
-  const tabs = navForPersona(persona)
+  const groups = navGroupsForPersona(persona)
+  const activeGroupId = groups.find((group) => group.items.some((item) => item.id === tab))?.id
+  const [openGroupId, setOpenGroupId] = useState(activeGroupId ?? groups[0]?.id)
+  useEffect(() => {
+    if (activeGroupId) setOpenGroupId(activeGroupId)
+  }, [activeGroupId])
+  const openGroup = groups.find((group) => group.id === openGroupId) ?? groups[0]
   return (
     <header className="relative z-20 border-b border-line bg-void/95 backdrop-blur-md">
       <div className="mx-auto flex w-full max-w-[min(100%,2400px)] flex-col gap-3 px-4 py-3 sm:px-6">
@@ -87,21 +94,40 @@ export function TopBar({
           </div>
         </div>
 
-        <nav className="flex flex-wrap gap-1.5 lg:hidden" aria-label="Desk sections">
-          {tabs.map((t) => {
-            const active = tab === t.id
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => onTab(t.id)}
-                aria-current={active ? 'page' : undefined}
-                className={`nav-tab ${active ? 'nav-tab-on' : ''}`}
-              >
-                {t.label}
-              </button>
-            )
-          })}
+        <nav className="desk-mobile-nav lg:hidden" aria-label="Desk sections">
+          <div className="desk-nav-groups" role="tablist" aria-label="Module groups">
+            {groups.map((group) => {
+              const selected = group.id === openGroup?.id
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setOpenGroupId(group.id)}
+                  className={`nav-tab ${selected ? 'nav-tab-on' : ''}`}
+                >
+                  {group.label}
+                </button>
+              )
+            })}
+          </div>
+          <div className="desk-nav-modules" role="group" aria-label={openGroup ? `${openGroup.label} modules` : 'Modules'}>
+            {openGroup?.items.map((item) => {
+              const active = tab === item.id
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onTab(item.id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`nav-tab ${active ? 'nav-tab-on' : ''}`}
+                >
+                  {item.label}
+                </button>
+              )
+            })}
+          </div>
         </nav>
       </div>
     </header>

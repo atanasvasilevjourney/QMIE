@@ -1,9 +1,31 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
-import type { DeskTab, PlatformHub } from '../types'
+import type { DeskTab, PlatformHub, PlatformHubLane } from '../types'
 import { ModuleCard } from './layout/ModuleCard'
 import { formatPrice } from '../lib/formatPrice'
 import { Empty, PanelShell } from './RadarPanel'
+
+const LANE_SECTIONS: { label: string; ids: string[] }[] = [
+  { label: 'Scores', ids: ['tema', 'long_vol'] },
+  { label: 'Lists', ids: ['terminal', 'screens', 'channel'] },
+  { label: 'Tape', ids: ['flow'] },
+]
+
+function laneSections(lanes: PlatformHubLane[]) {
+  const used = new Set<string>()
+  const sections = LANE_SECTIONS.map((section) => {
+    const rows = section.ids.flatMap((id) => {
+      const lane = lanes.find((item) => item.id === id)
+      if (!lane) return []
+      used.add(id)
+      return [lane]
+    })
+    return { label: section.label, lanes: rows }
+  }).filter((section) => section.lanes.length > 0)
+  const rest = lanes.filter((lane) => !used.has(lane.id))
+  if (rest.length) sections.push({ label: 'More', lanes: rest })
+  return sections
+}
 
 export function IskrelCommandPanel({
   onNavigate,
@@ -72,27 +94,32 @@ export function IskrelCommandPanel({
 
         {hub && (
           <>
-            <div className="command-lane-grid">
-              {hub.lanes.map((lane) => (
-                <button
-                  key={lane.id}
-                  type="button"
-                  className={`command-lane-card ${lane.enabled ? '' : 'command-lane-off'}`}
-                  onClick={() => onNavigate(lane.desk_tab as DeskTab)}
-                >
-                  <h3 className="font-display text-lg font-semibold tracking-tight text-ink">{lane.title}</h3>
-                  <p className="mt-1 text-sm text-muted">{lane.subtitle}</p>
-                  <div className="mt-3 font-mono text-2xl tabular text-cyan">
-                    {lane.count}
-                    <span className="text-sm font-normal text-muted"> live rows</span>
-                  </div>
-                  {!lane.enabled && <span className="meta-chip mt-2">Enable on Render host</span>}
-                  {lane.id === 'terminal' && lane.rules_live != null && (
-                    <span className="meta-chip meta-chip-lime mt-2">{lane.rules_live} rules armed</span>
-                  )}
-                </button>
-              ))}
-            </div>
+            {laneSections(hub.lanes).map((section) => (
+              <section key={section.label} className="command-lane-section" aria-label={section.label}>
+                <h3 className="command-section-label">{section.label}</h3>
+                <div className="command-lane-grid">
+                  {section.lanes.map((lane) => (
+                    <button
+                      key={lane.id}
+                      type="button"
+                      className={`command-lane-card ${lane.enabled ? '' : 'command-lane-off'}`}
+                      onClick={() => onNavigate(lane.desk_tab as DeskTab)}
+                    >
+                      <h3 className="font-display text-lg font-semibold tracking-tight text-ink">{lane.title}</h3>
+                      <p className="mt-1 text-sm text-muted">{lane.subtitle}</p>
+                      <div className="mt-3 font-mono text-2xl tabular text-cyan">
+                        {lane.count}
+                        <span className="text-sm font-normal text-muted"> live rows</span>
+                      </div>
+                      {!lane.enabled && <span className="meta-chip mt-2">Enable on Render host</span>}
+                      {lane.id === 'terminal' && lane.rules_live != null && (
+                        <span className="meta-chip meta-chip-lime mt-2">{lane.rules_live} rules armed</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ))}
 
             <div className="mt-8 grid gap-6 lg:grid-cols-2">
               <ModuleCard title="Rule terminal feed" subtitle="SSE + graduation · open Terminal for chart">
