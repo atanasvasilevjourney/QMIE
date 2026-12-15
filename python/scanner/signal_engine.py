@@ -98,6 +98,11 @@ WEIGHTS_TMA_EMA199 = Weights(
     supertrend=20, ema=15, rsi=0, adx=0, htf=0, sr=0, vol=0,
 )
 
+# Full directional stack except HTF alignment (RSI, ADX, S/R, vol bonus kept).
+WEIGHTS_NO_HTF = Weights(
+    supertrend=20, ema=15, rsi=15, adx=15, htf=0, sr=10, vol=5,
+)
+
 
 # Module vote: -1 = sell-side support, 0 = neutral / penalty, +1 = buy-side support
 def _component(direction: int, weight: int, contribution_pct: float = 1.0) -> int:

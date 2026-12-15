@@ -16,7 +16,7 @@ from pathlib import Path
 import pandas as pd
 
 from .data_loader import load_klines
-from scanner.signal_engine import WEIGHTS_TMA_EMA199
+from scanner.signal_engine import WEIGHTS_NO_HTF, WEIGHTS_TMA_EMA199
 
 from .runner import run_backtest, results_to_dataframe
 
@@ -57,9 +57,9 @@ def _parse_args(argv=None):
                         "Recommended: 20 — filters entries during low-trend consolidation.")
     p.add_argument(
         "--score",
-        choices=["full", "tma_ema199"],
+        choices=["full", "tma_ema199", "no_htf"],
         default="full",
-        help="full = 7-component TEMA; tma_ema199 = Triple EMA stack + close vs EMA199 only",
+        help="full = 7-component TEMA; tma_ema199 = TMA+EMA199 only; no_htf = all votes except HTF",
     )
     return p.parse_args(argv)
 
@@ -91,6 +91,15 @@ def main(argv=None):
                 weights=WEIGHTS_TMA_EMA199,
                 use_htf=False,
                 require_tma_ema_agree=True,
+            )
+        elif args.score == "no_htf":
+            results = run_backtest(
+                symbol,
+                tf,
+                df,
+                htf_rule=htf_rule,
+                weights=WEIGHTS_NO_HTF,
+                use_htf=False,
             )
         else:
             results = run_backtest(symbol, tf, df, htf_rule=htf_rule)
