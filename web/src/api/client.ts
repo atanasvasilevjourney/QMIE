@@ -20,17 +20,10 @@ import type {
   LevierGainerRow,
   LevierLeaderboardResponse,
 } from '../types'
+import { clipApiErrorBody, pickPreferredApiError } from './apiBody'
 import { RENDER_API, resolveApiBases } from './bases'
 
 const BASES = resolveApiBases(import.meta.env.VITE_QMIE_API)
-
-function clipBody(text: string): string {
-  const plain = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
-  if (/NOT_FOUND|The page could not be found/i.test(plain)) {
-    return 'this host is the Vercel SPA, not FastAPI'
-  }
-  return plain.slice(0, 140)
-}
 
 function describeNetworkError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err)
@@ -51,22 +44,24 @@ async function parseScannerJson<T>(res: Response, path: string): Promise<T> {
   const ct = res.headers.get('content-type') || ''
   if (!res.ok || !ct.includes('application/json')) {
     const text = await res.text().catch(() => '')
-    throw new Error(`${res.status} ${path}: ${clipBody(text) || res.statusText || ct || 'non-JSON'}`)
+    throw new Error(
+      `${res.status} ${path}: ${clipApiErrorBody(text) || res.statusText || ct || 'non-JSON'}`,
+    )
   }
   return res.json() as Promise<T>
 }
 
 async function getJson<T>(path: string): Promise<T> {
-  let last: Error | null = null
+  const failures: Error[] = []
   for (const base of BASES) {
     try {
       const res = await fetch(`${base}${path}`)
       return await parseScannerJson<T>(res, path)
     } catch (e) {
-      last = e instanceof Error ? e : new Error(String(e))
+      failures.push(e instanceof Error ? e : new Error(String(e)))
     }
   }
-  throw new Error(describeNetworkError(last))
+  throw new Error(describeNetworkError(pickPreferredApiError(failures)))
 }
 
 async function sendJson<T>(
@@ -74,7 +69,7 @@ async function sendJson<T>(
   method: 'POST' | 'PATCH',
   body?: unknown,
 ): Promise<T> {
-  let last: Error | null = null
+  const failures: Error[] = []
   for (const base of BASES) {
     try {
       const res = await fetch(`${base}${path}`, {
@@ -84,10 +79,10 @@ async function sendJson<T>(
       })
       return await parseScannerJson<T>(res, path)
     } catch (e) {
-      last = e instanceof Error ? e : new Error(String(e))
+      failures.push(e instanceof Error ? e : new Error(String(e)))
     }
   }
-  throw new Error(describeNetworkError(last))
+  throw new Error(describeNetworkError(pickPreferredApiError(failures)))
 }
 
 export const api = {
