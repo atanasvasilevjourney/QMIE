@@ -93,6 +93,17 @@ class Weights:
                 self.sr + self.vol)
 
 
+# Two-vote slice: Triple EMA stack + close vs EMA199 only (no RSI/ADX/HTF/SR/vol bonus).
+WEIGHTS_TMA_EMA199 = Weights(
+    supertrend=20, ema=15, rsi=0, adx=0, htf=0, sr=0, vol=0,
+)
+
+# Full directional stack except HTF alignment (RSI, ADX, S/R, vol bonus kept).
+WEIGHTS_NO_HTF = Weights(
+    supertrend=20, ema=15, rsi=15, adx=15, htf=0, sr=10, vol=5,
+)
+
+
 # Module vote: -1 = sell-side support, 0 = neutral / penalty, +1 = buy-side support
 def _component(direction: int, weight: int, contribution_pct: float = 1.0) -> int:
     """Return signed weighted contribution. contribution_pct ∈ [0, 1]."""
@@ -113,6 +124,9 @@ def compute_signal(
     weights: Weights = Weights(),
     sl_atr_mult: float = 1.5,
     tp_atr_mult: float = 2.5,
+    tma_fast: int = 9,
+    tma_mid: int = 90,
+    tma_slow: int = 199,
 ) -> Optional[ScanResult]:
     """
     Returns a ScanResult on every confirmed bar (even REJECT). Returns
@@ -126,7 +140,9 @@ def compute_signal(
     last_ts = df.index[-1]
 
     # ─── 1. Triple EMA stack (9 / 90 / 199) ──────────────────────────────
-    d1, d2, d3, agreement, e_fast, e_mid, e_slow = triple_ema_dir(close)
+    d1, d2, d3, agreement, e_fast, e_mid, e_slow = triple_ema_dir(
+        close, fast=tma_fast, mid=tma_mid, slow=tma_slow,
+    )
     if len(e_slow) == 0 or pd.isna(e_slow.iloc[-1]):
         return None
     # Direction = sign(agreement); contribution scales with magnitude.
@@ -187,7 +203,9 @@ def compute_signal(
     htf_d, htf_c = 0, 0.0
     if htf_df is not None and len(htf_df) >= 220:
         # On HTF: TMA stack same direction AND close above/below EMA199.
-        _, _, _, htf_agree, _, _, htf_slow = triple_ema_dir(htf_df["close"])
+        _, _, _, htf_agree, _, _, htf_slow = triple_ema_dir(
+            htf_df["close"], fast=tma_fast, mid=tma_mid, slow=tma_slow,
+        )
         if len(htf_slow) and not pd.isna(htf_slow.iloc[-1]):
             htf_close = float(htf_df["close"].iloc[-1])
             htf_above_ema = htf_close > float(htf_slow.iloc[-1])

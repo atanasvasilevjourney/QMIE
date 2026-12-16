@@ -34,10 +34,12 @@ from .radar import (
     RadarSnapshot,
     RadarRow,
     build_snapshot,
-    classify_symbol,
+    classify_with_recent_setups,
     empty_radar_snapshot,
     format_radar_digest,
     iter_trend_starts,
+    unique_trend_starts,
+    overlay_recent_expansions,
 )
 from .signal_engine import ScanResult, Weights, compute_signal
 from .symbol_universe import SymbolUniverse
@@ -86,6 +88,23 @@ class ScannerScheduler:
         radar_cfg: Optional[RadarConfig] = None,
         radar_enabled: bool = True,
         radar_dispatch_trend_start: bool = True,
+        long_vol_enabled: bool = False,
+        long_vol_notify: bool = True,
+        long_vol_cfg: object | None = None,
+        long_vol_kline_limit: int = 400,
+        levier_enabled: bool = False,
+        levier_notify: bool = True,
+        levier_cfg: object | None = None,
+        levier_kline_limit: int = 120,
+        channel_enabled: bool = False,
+        channel_notify: bool = True,
+        channel_cfg: object | None = None,
+        channel_timeframes: list[str] | None = None,
+        channel_modes: tuple[str, ...] = ("breakout", "mean_reversion"),
+        channel_kline_limit: int = 300,
+        rule_engine_enabled: bool = False,
+        rule_engine_notify: bool = False,
+        rule_engine_cfg: object | None = None,
     ):
         self.client = client
         self.universe = universe
@@ -126,6 +145,40 @@ class ScannerScheduler:
         self._last_seen: dict[str, int] = {}
         self._task: Optional[asyncio.Task] = None
         self._stop = asyncio.Event()
+
+        self.long_vol_enabled = long_vol_enabled and long_vol_cfg is not None
+        self.long_vol_notify = long_vol_notify
+        self.long_vol_cfg = long_vol_cfg
+        self.long_vol_kline_limit = max(120, long_vol_kline_limit)
+        self._long_vol_runtime: dict[str, object] = {}
+        self._last_long_vol_seen: int = 0
+        self.last_long_vol: list[dict] = []
+
+        self.levier_enabled = levier_enabled and levier_cfg is not None
+        self.levier_notify = levier_notify
+        self.levier_cfg = levier_cfg
+        self.levier_kline_limit = max(60, levier_kline_limit)
+        self._last_levier_seen: int = 0
+        self._levier_prev_rsi: dict[str, float] = {}
+        self._levier_prev_top: set[str] = set()
+        self.last_levier: dict = {}
+
+        self.channel_enabled = channel_enabled and channel_cfg is not None
+        self.channel_notify = channel_notify
+        self.channel_cfg = channel_cfg
+        self.channel_timeframes = [t.lower() for t in (channel_timeframes or [])]
+        self.channel_modes = tuple(m.lower() for m in channel_modes)
+        self.channel_kline_limit = max(80, channel_kline_limit)
+        self._last_channel_seen: dict[str, int] = {}
+        self.last_channel: list[dict] = []
+
+        self.rule_engine_enabled = rule_engine_enabled and rule_engine_cfg is not None
+        self.rule_engine_notify = rule_engine_notify
+        self.rule_engine_cfg = rule_engine_cfg
+        self._last_rule_seen: dict[str, int] = {}
+        self.last_rule_scan: dict = {}
+        self._last_flow_seen: int = 0
+
         # Stats exposed via /health
         self.stats = {
             "passes": 0,
@@ -135,6 +188,20 @@ class ScannerScheduler:
             "radar_passes": 0,
             "last_radar_at": None,
             "radar_errors": 0,
+            "long_vol_passes": 0,
+            "long_vol_alerts": 0,
+            "last_long_vol_at": None,
+            "levier_passes": 0,
+            "levier_alerts": 0,
+            "last_levier_at": None,
+            "channel_passes": 0,
+            "channel_alerts": 0,
+            "last_channel_at": None,
+            "rule_engine_passes": 0,
+            "rule_engine_fires": 0,
+            "last_rule_engine_at": None,
+            "flow_snapshot_passes": 0,
+            "last_flow_snapshot_at": None,
         }
 
     # ─── Lifecycle ───────────────────────────────────────────────────────
@@ -146,6 +213,19 @@ class ScannerScheduler:
         for tf in self.timeframes:
             self._last_seen[tf] = _last_close_ts(now, _tf_seconds(tf))
         self._last_radar_seen = _last_close_ts(now, _tf_seconds("1d"))
+        if self.long_vol_enabled:
+            self._last_long_vol_seen = _last_close_ts(now, _tf_seconds("15m"))
+        if self.levier_enabled:
+            self._last_levier_seen = _last_close_ts(now, _tf_seconds("30m"))
+        if self.channel_enabled:
+            for tf in self.channel_timeframes:
+                self._last_channel_seen[tf] = _last_close_ts(now, _tf_seconds(tf))
+        if self.rule_engine_enabled and self.rule_engine_cfg is not None:
+            for tf in getattr(self.rule_engine_cfg, "scan").timeframes:
+                self._last_rule_seen[str(tf).lower()] = _last_close_ts(
+                    now, _tf_seconds(str(tf).lower()),
+                )
+        self._last_flow_seen = _last_close_ts(now, _tf_seconds("4h"))
         self._task = asyncio.create_task(self._run())
         logger.info(
             "Scanner scheduler started: TFs=%s radar=%s symbols=universe",
@@ -209,6 +289,64 @@ class ScannerScheduler:
                 logger.exception("Scan pass failed for tf=%s", tf)
                 self.stats["errors"] += 1
 
+        if self.levier_enabled:
+            m30 = _tf_seconds("30m")
+            cur30 = _last_close_ts(now, m30)
+            if (cur30 > self._last_levier_seen) and (now - cur30 >= 5):
+                try:
+                    await self._levier_pass()
+                    self._last_levier_seen = cur30
+                except Exception:
+                    logger.exception("LevierScan pass failed")
+                    self.stats["errors"] += 1
+
+        if self.long_vol_enabled:
+            m15 = _tf_seconds("15m")
+            cur15 = _last_close_ts(now, m15)
+            if (cur15 > self._last_long_vol_seen) and (now - cur15 >= 5):
+                try:
+                    await self._long_vol_pass()
+                    self._last_long_vol_seen = cur15
+                except Exception:
+                    logger.exception("Long-vol pass failed")
+                    self.stats["errors"] += 1
+
+        if self.channel_enabled:
+            for tf in self.channel_timeframes:
+                tf_sec = _tf_seconds(tf)
+                cur = _last_close_ts(now, tf_sec)
+                last = self._last_channel_seen.get(tf, 0)
+                if (cur > last) and (now - cur >= 5):
+                    try:
+                        await self._channel_pass(tf)
+                        self._last_channel_seen[tf] = cur
+                    except Exception:
+                        logger.exception("Channel pass failed tf=%s", tf)
+                        self.stats["errors"] += 1
+
+        if self.rule_engine_enabled and self.rule_engine_cfg is not None:
+            for tf in self.rule_engine_cfg.scan.timeframes:
+                tf_l = str(tf).lower()
+                tf_sec = _tf_seconds(tf_l)
+                cur = _last_close_ts(now, tf_sec)
+                last = self._last_rule_seen.get(tf_l, 0)
+                if (cur > last) and (now - cur >= 5):
+                    try:
+                        await self._rule_engine_pass(tf_l)
+                        self._last_rule_seen[tf_l] = cur
+                    except Exception:
+                        logger.exception("Rule engine pass failed tf=%s", tf_l)
+                        self.stats["errors"] += 1
+
+        h4 = _tf_seconds("4h")
+        cur4 = _last_close_ts(now, h4)
+        if (cur4 > self._last_flow_seen) and (now - cur4 >= 5):
+            try:
+                await self._flow_snapshot_pass(cur4)
+                self._last_flow_seen = cur4
+            except Exception:
+                logger.exception("Flow snapshot pass failed")
+                self.stats["errors"] += 1
         # Daily Trend Radar — once per closed 1D bar. Advance _last_radar_seen
         # only after a successful publish so transient failures retry.
         if self.radar_enabled:
@@ -411,6 +549,294 @@ class ScannerScheduler:
         logger.info("Scan pass tf=%s completed in %.2fs (symbols=%d)",
                     tf, elapsed, len(symbols))
 
+    async def _levier_pass(self) -> None:
+        """30m LeveriScan-style tape leaderboard (~48×/day)."""
+        from levier.alert import leaderboard_to_tvsignal, pick_alert_rows
+        from levier.live_scan import scan_universe
+
+        cfg = self.levier_cfg
+        symbols = await self.universe.get()
+        if not symbols or cfg is None:
+            return
+        limit = self.levier_kline_limit
+        tf = getattr(cfg.scan, "timeframe", "30m")
+
+        async def fetch(sym: str):
+            async with self.sem:
+                try:
+                    return sym, await self.client.fetch_klines(sym, tf, limit=limit)
+                except Exception as exc:
+                    logger.debug("levier fetch %s: %s", sym, exc)
+                    return sym, None
+
+        gathered = await asyncio.gather(*(fetch(s) for s in symbols))
+        panels: dict = {}
+        for sym, df in gathered:
+            if df is not None and len(df) >= cfg.scan.min_bars:
+                panels[sym] = df
+
+        result = scan_universe(panels, cfg, prev_rsi=self._levier_prev_rsi)
+        board = result.get("leaderboard") or []
+        self.last_levier = result
+
+        db = getattr(self.dispatcher, "db", None)
+        if db is not None:
+            try:
+                from levier.gainers_persist import persist_snapshot, sync_gainer_stats
+
+                await persist_snapshot(db, result)
+                await sync_gainer_stats(
+                    db, panels, top_n=getattr(cfg.gainers, "top_n_yesterday", 20),
+                )
+            except Exception:
+                logger.exception("LevierScan DB persist failed (non-fatal)")
+
+        for row in board:
+            sym = str(row.get("symbol"))
+            if sym and row.get("rsi") is not None:
+                self._levier_prev_rsi[sym] = float(row["rsi"])
+
+        alerts = 0
+        if self.levier_notify:
+            to_alert = pick_alert_rows(board, cfg, prev_top_symbols=self._levier_prev_top)
+            for row in to_alert:
+                sig = leaderboard_to_tvsignal(row, int(row.get("rank") or 0))
+                try:
+                    if await self.dispatcher.dispatch_inbound(sig):
+                        alerts += 1
+                        self.stats["alerts_dispatched"] += 1
+                except Exception:
+                    logger.exception("levier dispatch failed for %s", row.get("symbol"))
+
+        self._levier_prev_top = {str(r.get("symbol")) for r in board[: cfg.alerts.notify_top_n]}
+        self.stats["levier_passes"] += 1
+        self.stats["levier_alerts"] += alerts
+        self.stats["last_levier_at"] = int(time.time())
+        logger.info(
+            "LevierScan pass: symbols=%d board=%d alerts=%d",
+            len(panels), len(board), alerts,
+        )
+
+    async def _channel_pass(self, tf: str) -> None:
+        """Donchian + ATR channel scan on one timeframe; closed bar only."""
+        from channel.alert import setup_to_tvsignal
+        from channel.scan import scan_symbol, setup_to_row
+
+        cfg = self.channel_cfg
+        if cfg is None:
+            return
+        symbols = await self.universe.get()
+        if not symbols:
+            return
+        limit = self.channel_kline_limit
+
+        async def one(sym: str):
+            async with self.sem:
+                try:
+                    df = await self.client.fetch_klines(sym, tf, limit=limit)
+                    if df is None or len(df) < cfg.min_bars:
+                        return None
+                    setup = scan_symbol(
+                        sym,
+                        tf,
+                        df,
+                        cfg=cfg,
+                        modes=self.channel_modes,
+                        drop_forming=True,
+                    )
+                    return setup
+                except Exception as exc:
+                    logger.warning("channel scan %s %s: %s", sym, tf, exc)
+                    return None
+
+        gathered = await asyncio.gather(*(one(s) for s in symbols))
+        rows: list[dict] = []
+        alerts = 0
+        for setup in gathered:
+            if setup is None:
+                continue
+            row = setup_to_row(setup, alert=True)
+            rows.append(row)
+            if self.channel_notify:
+                sig = setup_to_tvsignal(setup)
+                try:
+                    if await self.dispatcher.dispatch_inbound(sig):
+                        alerts += 1
+                        self.stats["alerts_dispatched"] += 1
+                        self.stats["channel_alerts"] += 1
+                except Exception:
+                    logger.exception("channel dispatch failed for %s", setup.symbol)
+
+        self.last_channel = sorted(
+            rows,
+            key=lambda r: (
+                r.get("timeframe", ""),
+                r.get("symbol", ""),
+                r.get("mode", ""),
+            ),
+        )
+        self.stats["channel_passes"] += 1
+        self.stats["last_channel_at"] = int(time.time())
+        logger.info(
+            "Channel pass tf=%s: symbols=%d setups=%d alerts=%d",
+            tf,
+            len(symbols),
+            len(rows),
+            alerts,
+        )
+
+    async def _rule_engine_pass(self, timeframe: str) -> None:
+        from rule_engine.live_scan import build_rule_screener
+        from rule_engine.persist import ingest_screener_rows
+
+        cfg = self.rule_engine_cfg
+        if cfg is None:
+            return
+        symbols = await self.universe.get()
+        if not symbols:
+            return
+        cap = int(getattr(cfg.universe, "max_symbols_per_pass", 48))
+        body = await build_rule_screener(
+            self.client,
+            symbols,
+            timeframe=timeframe,
+            cfg=cfg,
+            max_symbols=cap,
+        )
+        self.last_rule_scan = body
+        rows = body.get("rows") or []
+        db = getattr(self.dispatcher, "db", None)
+        ing = {"inserted": 0, "notified": 0}
+        if db is not None and rows:
+            ing = await ingest_screener_rows(
+                db,
+                rows,
+                dispatcher=self.dispatcher,
+                notify=self.rule_engine_notify,
+                notify_graduated_only=True,
+            )
+        self.stats["rule_engine_passes"] += 1
+        self.stats["rule_engine_fires"] += int(ing.get("inserted") or 0)
+        self.stats["last_rule_engine_at"] = int(time.time())
+        if ing.get("notified"):
+            self.stats["alerts_dispatched"] += int(ing["notified"])
+        if db is not None and rows:
+            try:
+                from rule_engine.outcomes import resolve_pending_outcomes
+
+                outcome_stats = await resolve_pending_outcomes(
+                    db, self.client, limit=32,
+                )
+                self.stats["rule_outcomes_resolved"] = (
+                    int(self.stats.get("rule_outcomes_resolved") or 0)
+                    + int(outcome_stats.get("resolved") or 0)
+                )
+            except Exception:
+                logger.exception("rule outcomes resolve failed (non-fatal)")
+        logger.info(
+            "Rule engine pass tf=%s scanned=%s hits=%d new_fires=%d",
+            timeframe,
+            body.get("symbols_scanned"),
+            body.get("hit_count"),
+            ing.get("inserted"),
+        )
+
+    async def _flow_snapshot_pass(self, bar_close_ts: int) -> None:
+        """Cache 4h flow rows so the desk does not fan out REST on every click."""
+        import inspect
+
+        from scanner.flow_metrics import build_flow_screener
+
+        db = getattr(self.dispatcher, "db", None)
+        store = getattr(db, "insert_flow_snapshots", None)
+        if db is None or store is None or not inspect.iscoroutinefunction(store):
+            return
+        symbols = await self.universe.get()
+        if not symbols:
+            return
+        body = await build_flow_screener(
+            self.client,
+            symbols,
+            timeframe="4h",
+            view="combo",
+            max_symbols=min(40, len(symbols)),
+        )
+        n = await db.insert_flow_snapshots(
+            body.get("rows") or [],
+            timeframe="4h",
+            bar_close_ts=int(bar_close_ts) * 1000,
+        )
+        self.stats["flow_snapshot_passes"] += 1
+        self.stats["last_flow_snapshot_at"] = int(time.time())
+        logger.info("Flow snapshot pass stored=%d", n)
+
+    async def _long_vol_pass(self) -> None:
+        """15m long-vol breakout scan — closed bar only; alerts via dispatch_inbound."""
+        from long_vol.alert import candidate_to_tvsignal
+        from long_vol.live_scan import candidate_to_scan_fields, scan_closed_bar
+        from long_vol.signals.long_vol_breakout import SymbolRuntime
+
+        cfg = self.long_vol_cfg
+        symbols = await self.universe.get()
+        if not symbols or cfg is None:
+            return
+
+        btc_sym = getattr(cfg.data, "btc_symbol", "BTCUSDT")
+        limit = self.long_vol_kline_limit
+        try:
+            btc_df = await self.client.fetch_klines(btc_sym, "15m", limit=limit)
+        except Exception:
+            logger.warning("Long-vol BTC fetch failed")
+            return
+        if btc_df is None or len(btc_df) < cfg.features.vwap_bars:
+            return
+
+        patterns = tuple(getattr(cfg.universe, "exclude_patterns", []) or ())
+
+        async def one(sym: str):
+            async with self.sem:
+                if any(p in sym.upper() for p in patterns):
+                    return None
+                try:
+                    df = await self.client.fetch_klines(sym, "15m", limit=limit)
+                    if df is None or len(df) < cfg.features.vwap_bars + 5:
+                        return None
+                    rt = self._long_vol_runtime.get(sym)
+                    if not isinstance(rt, SymbolRuntime):
+                        rt = SymbolRuntime()
+                    cand, rt_new = scan_closed_bar(sym, df, cfg=cfg, btc15=btc_df, runtime=rt)
+                    self._long_vol_runtime[sym] = rt_new
+                    return cand
+                except Exception as exc:
+                    logger.warning("long_vol scan %s: %s", sym, exc)
+                    return None
+
+        gathered = await asyncio.gather(*(one(s) for s in symbols))
+        rows: list[dict] = []
+        alerts = 0
+        for cand in gathered:
+            if cand is None:
+                continue
+            row = candidate_to_scan_fields(cand)
+            rows.append(row)
+            if cand.alert and self.long_vol_notify:
+                sig = candidate_to_tvsignal(cand)
+                try:
+                    if await self.dispatcher.dispatch_inbound(sig):
+                        alerts += 1
+                        self.stats["alerts_dispatched"] += 1
+                except Exception:
+                    logger.exception("long_vol dispatch failed for %s", cand.symbol)
+
+        self.last_long_vol = sorted(rows, key=lambda r: (not r.get("alert"), r.get("symbol", "")))
+        self.stats["long_vol_passes"] += 1
+        self.stats["long_vol_alerts"] += alerts
+        self.stats["last_long_vol_at"] = int(time.time())
+        logger.info(
+            "Long-vol pass: symbols=%d candidates=%d alerts=%d",
+            len(symbols), len(rows), alerts,
+        )
+
     async def _radar_pass(
         self,
         *,
@@ -436,23 +862,24 @@ class ScannerScheduler:
             )
             t0 = time.time()
 
-            async def one(sym: str) -> tuple[str, Optional[RadarRow], Optional[str]]:
+            async def one(sym: str) -> tuple[str, Optional[RadarRow], list[dict[str, Any]], Optional[str]]:
                 async with self.sem:
                     try:
                         df = await self.client.fetch_klines(
                             sym, "1d", limit=cfg.kline_limit,
                         )
-                        row = classify_symbol(df, sym, cfg=cfg)
+                        row, setups = classify_with_recent_setups(df, sym, cfg=cfg)
                         if row is None:
-                            return sym, None, "too_short_or_empty"
-                        return sym, row, None
+                            return sym, None, [], "too_short_or_empty"
+                        return sym, row, setups, None
                     except Exception as e:
-                        return sym, None, str(e)
+                        return sym, None, [], str(e)
 
             gathered = await asyncio.gather(
                 *(one(s) for s in symbols), return_exceptions=True,
             )
             rows: list[RadarRow] = []
+            replay: list[dict[str, Any]] = []
             failed: list[str] = []
             for item in gathered:
                 if isinstance(item, Exception):
@@ -460,9 +887,10 @@ class ScannerScheduler:
                     self.stats["radar_errors"] += 1
                     self.stats["errors"] += 1
                     continue
-                sym, row, err = item
+                sym, row, setups, err = item
                 if row is not None:
                     rows.append(row)
+                    replay.extend(setups)
                 else:
                     failed.append(sym)
                     self.stats["radar_errors"] += 1
@@ -485,6 +913,7 @@ class ScannerScheduler:
                 failed_symbols=failed,
                 enabled=True,
             )
+            overlay_recent_expansions(snap, replay)
             self.last_radar = snap
             self.stats["radar_passes"] += 1
             self.stats["last_radar_at"] = int(time.time())
@@ -493,15 +922,15 @@ class ScannerScheduler:
 
             logger.info(
                 "Trend Radar done in %.2fs: n=%d/%d G=%d Gy=%d R=%d "
-                "flips_g=%d coils=%d brk=%d status=%s",
+                "flips_g=%d coils=%d brk=%d exp=%d status=%s",
                 time.time() - t0, snap.succeeded, snap.requested,
                 snap.green, snap.grey, snap.red,
                 len(snap.fresh_green), len(snap.tight_coils),
-                len(snap.breakouts), snap.status,
+                len(snap.breakouts), len(snap.expansions), snap.status,
             )
 
             if self.radar_dispatch_trend_start:
-                await self._dispatch_trend_starts(snap)
+                await self._dispatch_trend_starts(snap, replay=replay)
 
             coverage = (
                 100.0 * snap.succeeded / snap.requested if snap.requested else 0.0
@@ -530,9 +959,18 @@ class ScannerScheduler:
                 )
             return True
 
-    async def _dispatch_trend_starts(self, snap: RadarSnapshot) -> int:
-        """Fan out closed-1D GREY→GREEN/RED and coil UP/DOWN as inbound signals."""
-        items = iter_trend_starts(snap.rows)
+    async def _dispatch_trend_starts(
+        self,
+        snap: RadarSnapshot,
+        *,
+        replay: Optional[list[dict[str, Any]]] = None,
+    ) -> int:
+        """Fan out closed-1D GREY→GREEN/RED and coil UP/DOWN as inbound signals.
+
+        `replay` is trend-starts from the last N closed 1D bars (missed coil-UP).
+        Dedup is by symbol+side+bar_time here and again in the dispatcher.
+        """
+        items = unique_trend_starts(iter_trend_starts(snap.rows) + list(replay or []))
         n = 0
         n_long = 0
         n_short = 0

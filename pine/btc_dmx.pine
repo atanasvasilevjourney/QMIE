@@ -1,0 +1,42 @@
+// @version=6
+// BTC DMX — Triple EMA crossovers + MACD (OR), long only.
+// Parity target for python/backtest/dmx_strategy.py (closed-bar, next-bar entries).
+strategy("BTC DMX", overlay=true, margin_long=100, margin_short=100,
+     default_qty_type=strategy.percent_of_equity, default_qty_value=100,
+     pyramiding=0, process_orders_on_close=true, initial_capital=100000)
+
+int   ema1Len    = input.int(9,   "First EMA length",  minval=1)
+int   ema2Len    = input.int(70,  "Second EMA length", minval=1)
+int   ema3Len    = input.int(120, "Third EMA length",  minval=1)
+int   macdFast   = input.int(16,  "MACD Fast Length")
+int   macdSlow   = input.int(34,  "MACD Slow Length")
+int   macdSig    = input.int(70,  "MACD Signal Length")
+string comb      = input.string("OR", "TEMA + MACD combine", options=["OR", "AND"])
+bool   longOnly  = input.string("Long", "Trade Direction", options=["Long", "Short", "Both"]) == "Long"
+
+startT = timestamp("2018-01-01T00:00:00")
+inRange = time >= startT
+
+float e1 = ta.ema(close, ema1Len)
+float e2 = ta.ema(close, ema2Len)
+float e3 = ta.ema(close, ema3Len)
+
+bool temaBuy  = ta.crossover(e1, e2) or ta.crossover(e1, e3) or ta.crossover(e2, e3)
+bool temaSell = ta.crossunder(e1, e2) or ta.crossunder(e1, e3) or ta.crossunder(e2, e3)
+
+[macdLine, signalLine, _] = ta.macd(close, macdFast, macdSlow, macdSig)
+bool macdBuy  = ta.crossover(macdLine, signalLine)
+bool macdSell = ta.crossunder(macdLine, signalLine)
+
+bool enterLong = comb == "OR" ? (temaBuy or macdBuy) : (temaBuy and macdBuy)
+bool exitLong  = comb == "OR" ? (temaSell or macdSell) : (temaSell and macdSell)
+
+if inRange and longOnly
+    if enterLong
+        strategy.entry("long", strategy.long)
+    if exitLong
+        strategy.close("long")
+
+plot(e1, "EMA1", color=color.blue)
+plot(e2, "EMA2", color=color.orange)
+plot(e3, "EMA3", color=color.red)

@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     webhook_allow_ips:     str  = ""
     webhook_require_hmac:  bool = True
 
+    # ─── Derivatives flow (desk market update) ──────────────────────────
+    coinalyze_api_key: Optional[str] = None
+    flow_snapshot_ttl_sec: int = 300
+    flow_liq_sample_sec: int = 20
+    flow_background_refresh: bool = True
+
     # ─── Storage ─────────────────────────────────────────────────────────
     db_url:        str = "sqlite+aiosqlite:///./data/qmie.db"
     redis_url:     Optional[str] = None
@@ -48,12 +54,13 @@ class Settings(BaseSettings):
     telegram_enabled:       bool = False
 
     # ─── Scanner ─────────────────────────────────────────────────────────
-    # Comma-separated. Defaults to Binance USDT perps top set. Overridable.
+    # Comma-separated USDT perps. OKX uses POL/RENDER; Binance still has
+    # MATIC/RNDR on some books. 1000PEPE and FET are omitted (no OKX SWAP).
     scan_symbols: str = (
         "BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,DOGEUSDT,ADAUSDT,AVAXUSDT,"
-        "LINKUSDT,MATICUSDT,DOTUSDT,LTCUSDT,TRXUSDT,ATOMUSDT,NEARUSDT,APTUSDT,"
-        "ARBUSDT,OPUSDT,SUIUSDT,INJUSDT,FILUSDT,RNDRUSDT,TIAUSDT,SEIUSDT,"
-        "ORDIUSDT,WLDUSDT,FETUSDT,PEPEUSDT,1000PEPEUSDT,BONKUSDT"
+        "LINKUSDT,POLUSDT,DOTUSDT,LTCUSDT,TRXUSDT,ATOMUSDT,NEARUSDT,APTUSDT,"
+        "ARBUSDT,OPUSDT,SUIUSDT,INJUSDT,FILUSDT,RENDERUSDT,TIAUSDT,SEIUSDT,"
+        "ORDIUSDT,WLDUSDT,PEPEUSDT,BONKUSDT"
     )
     # Auto-discover top-N by 24h quote volume in addition to the static list
     scan_auto_universe_top_n:  int = 0     # 0 = static list only
@@ -96,7 +103,7 @@ class Settings(BaseSettings):
     sig_max_signals_per_symbol_per_day: int = 4
     sig_min_atr_pct: float = 0.10          # too quiet → suppress
     sig_max_atr_pct: float = 8.0           # too volatile → suppress
-    sig_min_adx: float = 0.0               # ADX trend-strength gate (0 = disabled, 20 = recommended)
+    sig_min_adx: float = 20.0              # ADX trend-strength gate (frozen 2026-12-15; backtest-baseline protocol)
     sig_funding_rate_threshold: float = 0.001  # suppress BUY when rate > +threshold, SELL when < -threshold (0.001 = 0.1%/8h)
 
     # ─── Journal / live-vs-OOS drift (manual fills, no execution) ────────
@@ -143,6 +150,36 @@ class Settings(BaseSettings):
     radar_min_coverage_pct:   float = 50.0
     # Persist + notify 1D GREEN/RED flip and coil-UP/DOWN as breakout setups (manual only)
     radar_dispatch_trend_start: bool = True
+    # Replay last N closed 1D bars on each radar pass so a missed coil-UP is not lost
+    radar_setup_lookback_bars: int = 7
+
+    # ─── Long-vol breakout (15m VWAP + Donchian; signal-only) ───────────
+    long_vol_enabled: bool = False
+    long_vol_notify: bool = True
+    long_vol_config_path: str = "configs/long_vol_v1.yaml"
+    long_vol_kline_limit: int = 400
+    # Live scanner uses shorter width-percentile lookback (Vision backtest uses YAML).
+    long_vol_width_lookback_1h: int = 168
+
+    # ─── Channel strategies (Donchian + EMA + ATR; multi-TF) ────────────
+    channel_enabled: bool = True
+    channel_notify: bool = True
+    channel_config_path: str = "configs/channel_v1.yaml"
+    channel_timeframes: str = "15m,1h,4h,1d"
+    channel_modes: str = "breakout,mean_reversion"
+    channel_kline_limit: int = 300
+
+    # ─── LeveriScan-style 30m tape (leaderboard + CryptoGainers watch) ───
+    levier_scan_enabled: bool = False
+    levier_notify: bool = True
+    levier_config_path: str = "configs/levier_scan_v1.yaml"
+    levier_kline_limit: int = 120
+
+    # ─── Rule engine (multi-strategy; TEMA-independent) ────────────────
+    rule_engine_enabled: bool = True
+    rule_engine_config_path: str = "configs/rule_engine_v1.yaml"
+    rule_engine_live_scan: bool = True
+    rule_engine_notify: bool = False
 
     # ─── OpenAI analysis overlay (optional; never scores, never orders) ─
     openai_api_key: Optional[str] = None
@@ -161,6 +198,14 @@ class Settings(BaseSettings):
     @property
     def timeframes_list(self) -> list[str]:
         return [t.strip().lower() for t in self.scan_timeframes.split(",") if t.strip()]
+
+    @property
+    def channel_timeframes_list(self) -> list[str]:
+        return [t.strip().lower() for t in self.channel_timeframes.split(",") if t.strip()]
+
+    @property
+    def channel_modes_list(self) -> list[str]:
+        return [m.strip().lower() for m in self.channel_modes.split(",") if m.strip()]
 
     @property
     def htf_map(self) -> dict[str, str]:
@@ -231,6 +276,7 @@ class Settings(BaseSettings):
                 kline_limit=self.radar_kline_limit,
                 notify=self.radar_notify,
                 min_coverage_pct=self.radar_min_coverage_pct,
+                setup_lookback_bars=self.radar_setup_lookback_bars,
             ).validate()
         except ValueError as e:
             warnings.append(f"Radar config invalid: {e}")

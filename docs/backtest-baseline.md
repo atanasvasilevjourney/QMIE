@@ -45,10 +45,11 @@ DOGEUSDT ADAUSDT AVAXUSDT LINKUSDT DOTUSDT`), TFs `1h` `4h`.
 | After ADX | 96,146 (−36,843) |
 | Runtime | 2030 s |
 
-Live `.env` at measurement time still used wider gates
-(`SIG_MIN_ADX=0`, `SIG_MIN_ATR_PCT=0.10`, `SIG_MAX_ATR_PCT=8.0`) and
-`SCAN_TIMEFRAMES=1h,4h`. Tables below are the **measurement protocol**,
-not the live defaults.
+**Live defaults (from 2026-12-15):** `SIG_MIN_ADX=20` matches the ADX step of
+this measurement protocol (`strategy/baseline.yaml`, `python/config.py`).
+ATR gates on live remain `SIG_MIN_ATR_PCT=0.10` / `SIG_MAX_ATR_PCT=8.0` until
+a separate review; `SCAN_TIMEFRAMES=1h,4h`. Post-filter tables below still
+apply ATR 0.4–4.0 **in addition** when you run the frozen CLI command.
 
 ## In-sample (`< 2025-01-01`, gated)
 

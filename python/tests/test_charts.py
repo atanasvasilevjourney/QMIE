@@ -160,6 +160,28 @@ def test_align_trades_stamps_bar_index():
     assert aligned[0]["entry"]["t"] == bars[3]["t"]
 
 
+def test_align_trades_keeps_bar_index_when_price_off_candle():
+    bars = _hourly_bars(start_ms=1_700_000_000_000, n=8, close0=100.0)
+    # Fill price is outside the snapped bar range (4h close on 1h chart).
+    off_px = float(bars[3]["h"]) * 1.05
+    trades = trades_payload([
+        {
+            "id": 10,
+            "symbol": "BTCUSDT",
+            "side": "SELL",
+            "source": "paper",
+            "outcome": "OPEN",
+            "fill_price": off_px,
+            "bar_time": bars[0]["t"],
+            "timeframe": "4h",
+        }
+    ])
+    aligned = align_trades(bars, trades, chart_tf="1h")
+    assert aligned[0]["aligned"] is True
+    assert aligned[0]["on_ohlc"] is False
+    assert aligned[0]["entry"]["i"] == 3
+
+
 def test_equity_payload_cumulative_and_no_orders():
     fills = [
         {
