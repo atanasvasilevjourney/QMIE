@@ -38,6 +38,8 @@ Endpoints:
   GET  /charts/price          closed klines + entry/exit/SL/TP marks
   POST /journal               log a manual fill against a signal id
   GET  /journal               recent fills
+  GET  /journal/log           saved entries + walk-forward outcomes
+  POST /journal/log/walk      walk each open entry on later closed bars
   PATCH /journal/{id}         set exit price on a fill
   GET  /journal/stats         win rate / R from fills (optional grade filter)
   POST /webhook               OPTIONAL: receive Pine alerts (HMAC) and
@@ -1296,6 +1298,27 @@ async def get_journal(limit: int = 50) -> list[dict[str, Any]]:
         raise HTTPException(503, "db_not_ready")
     limit = max(1, min(500, limit))
     return await state.db.recent_fills(limit=limit)
+
+
+@app.get("/journal/log")
+async def get_trade_log(limit: int = 120) -> dict[str, Any]:
+    if state.db is None:
+        raise HTTPException(503, "db_not_ready")
+    from trade_log import trade_log_report
+
+    limit = max(1, min(500, limit))
+    return await trade_log_report(state.db, limit=limit)
+
+
+@app.post("/journal/log/walk")
+async def post_trade_log_walk(limit: int = 120) -> dict[str, Any]:
+    """Walk each saved entry on later closed bars. Does not place orders."""
+    if state.db is None:
+        raise HTTPException(503, "db_not_ready")
+    from trade_log import walk_trade_log
+
+    limit = max(1, min(500, limit))
+    return await walk_trade_log(state.db, limit=limit)
 
 
 @app.get("/journal/stats")

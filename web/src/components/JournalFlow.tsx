@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api/client'
-import type { JournalFill, JournalStats, SignalRow } from '../types'
+import type { JournalFill, JournalStats, SignalRow, TradeLogReport } from '../types'
 import { formatPrice } from '../lib/formatPrice'
 import { Empty, PanelShell } from './RadarPanel'
 
@@ -42,6 +42,36 @@ export function JournalFlow({
   const [notes, setNotes] = useState('manual desk fill')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  const [log, setLog] = useState<TradeLogReport | null>(null)
+  const [logErr, setLogErr] = useState<string | null>(null)
+  const [walking, setWalking] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .tradeLog()
+      .then((report) => {
+        if (!cancelled) setLog(report)
+      })
+      .catch((e) => {
+        if (!cancelled) setLogErr(e instanceof Error ? e.message : String(e))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  async function walkLog() {
+    setWalking(true)
+    setLogErr(null)
+    try {
+      setLog(await api.walkTradeLog())
+    } catch (e) {
+      setLogErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setWalking(false)
+    }
+  }
 
   const openFills = useMemo(
     () => fills.filter((f) => !f.exit_price || f.outcome === 'OPEN'),
@@ -103,7 +133,53 @@ export function JournalFlow({
     }
   }
 
+  const summary = log?.summary
+  const expectancy =
+    summary?.expectancy_r == null ? '—' : `${summary.expectancy_r > 0 ? '+' : ''}${summary.expectancy_r}R`
+  const winRate = summary?.win_rate == null ? '—' : `${Math.round(summary.win_rate * 1000) / 10}%`
+
   return (
+    <div className="grid gap-4">
+      <PanelShell
+        title="Trade log"
+        subtitle={log?.note || 'Each scanner entry is saved here. Walk-forward scores later closed bars.'}
+      >
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <Mini label="Signals" value={summary?.signals ?? 0} />
+          <Mini label="Resolved" value={summary?.resolved ?? 0} />
+          <Mini label="Win rate" value={winRate} />
+          <Mini label="Expectancy" value={expectancy} />
+          <button type="button" className="btn btn-accent" disabled={walking} onClick={() => void walkLog()}>
+            {walking ? 'Walking…' : 'Walk forward'}
+          </button>
+        </div>
+        <p className="mb-3 text-sm text-muted">
+          Open rows have not hit the stop or the target yet. NO LEVELS means the signal stored no stop and no target, so there is no R. This log does not place orders.
+        </p>
+        {logErr && <p className="mb-3 text-sm text-magenta">{logErr}</p>}
+        <div className="max-h-80 space-y-2 overflow-auto">
+          {(log?.rows ?? []).length === 0 ? (
+            <Empty>No saved entries yet. The scanner writes one row each time it dispatches a signal.</Empty>
+          ) : (
+            log?.rows.map((row) => (
+              <div key={row.signal_id} className="card rounded-2xl px-4 py-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-sm text-ink">
+                    #{row.signal_id} {row.symbol} {row.side} {row.timeframe} {row.grade || ''}
+                  </span>
+                  <span className="font-mono text-sm text-muted">{row.status}</span>
+                </div>
+                <div className="mt-1 font-mono text-sm text-muted">
+                  {(row.strategy || '').replace('QMIE-', '')} · entry {formatPrice(row.signal_price)}
+                  {row.r != null ? ` · ${row.r}R` : ''}
+                  {row.exit_reason ? ` · ${row.exit_reason}` : ''}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </PanelShell>
+
     <div className="grid gap-4 lg:grid-cols-2">
       <PanelShell
         title="Journal Workflow"
@@ -215,6 +291,7 @@ export function JournalFlow({
         )}
       </PanelShell>
     </div>
+    </div>
   )
 }
 
@@ -246,7 +323,7 @@ function Field({
   )
 }
 
-function Mini({ label, value }: { label: string; value: number }) {
+function Mini({ label, value }: { label: string; value: number | string }) {
   return (
     <div className="card rounded-xl px-2 py-2">
       <div className="text-sm font-semibold text-muted">{label}</div>
