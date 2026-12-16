@@ -98,6 +98,9 @@ export const api = {
   allocation: () => getJson<AllocationPlan>('/allocation'),
   universe: () => getJson<{ count: number; symbols: string[]; timeframes: string[] }>('/universe'),
   journal: (limit = 30) => getJson<JournalFill[]>(`/journal?limit=${limit}`),
+  tradeLog: (limit = 120) => getJson<import('../types').TradeLogReport>(`/journal/log?limit=${limit}`),
+  walkTradeLog: (limit = 120) =>
+    sendJson<import('../types').TradeLogReport>(`/journal/log/walk?limit=${limit}`, 'POST'),
   journalStats: () => getJson<JournalStats>('/journal/stats?grades=A%2B,A'),
   createFill: (payload: {
     signal_id: number

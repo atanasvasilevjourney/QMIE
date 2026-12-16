@@ -15,7 +15,7 @@ const ALL: NavItem[] = [
   { id: 'flow', label: 'Flow', hint: 'OI, CVD, funding' },
   { id: 'charts', label: 'Charts', hint: 'Equity and price' },
   { id: 'book', label: 'Allocation', hint: 'Ranked book' },
-  { id: 'journal', label: 'Journal', hint: 'Fills and paper' },
+  { id: 'journal', label: 'Journal', hint: 'Trade log' },
   { id: 'guide', label: 'Guide', hint: 'How the desk trades' },
   { id: 'agents', label: 'Agents', hint: 'Briefing' },
   { id: 'flows', label: 'Loop', hint: 'Operator steps' },

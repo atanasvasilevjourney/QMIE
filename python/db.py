@@ -152,6 +152,18 @@ CREATE TABLE IF NOT EXISTS levier_gainer_stats (
     last_updated_at TEXT NOT NULL,
     PRIMARY KEY (symbol, gainer_day)
 );
+
+CREATE TABLE IF NOT EXISTS trade_log (
+    signal_id    INTEGER PRIMARY KEY,
+    status       TEXT NOT NULL,
+    exit_reason  TEXT,
+    exit_price   REAL,
+    exit_bar     TEXT,
+    r            REAL,
+    walked_at    TEXT,
+    note         TEXT,
+    FOREIGN KEY (signal_id) REFERENCES signals(id)
+);
 """
 
 
@@ -250,6 +262,60 @@ class Database:
             ) as cur:
                 rows = await cur.fetchall()
                 return [dict(r) for r in rows]
+
+    async def entry_signals_for_log(self, limit: int = 120) -> list[dict[str, Any]]:
+        """Scanner entries only. Paper EXIT rows are not a new trade."""
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                """
+                SELECT s.id, s.received_at, s.strategy, s.event, s.symbol, s.side,
+                       s.grade, s.signal_price, s.stop_loss, s.take_profit,
+                       json_extract(s.raw, '$.timeframe') AS timeframe,
+                       json_extract(s.raw, '$.bar_time') AS bar_time,
+                       t.status AS log_status, t.exit_reason, t.exit_price,
+                       t.exit_bar, t.r AS log_r, t.walked_at, t.note
+                FROM signals s
+                LEFT JOIN trade_log t ON t.signal_id = s.id
+                WHERE lower(COALESCE(s.event, '')) NOT IN ('exit', 'close')
+                  AND COALESCE(s.strategy, '') != 'QMIE-Paper'
+                ORDER BY s.id DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ) as cur:
+                return [dict(r) for r in await cur.fetchall()]
+
+    async def upsert_trade_log(
+        self,
+        signal_id: int,
+        *,
+        status: str,
+        exit_reason: str | None = None,
+        exit_price: float | None = None,
+        exit_bar: str | None = None,
+        r: float | None = None,
+        note: str | None = None,
+    ) -> None:
+        now = _now()
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                """
+                INSERT INTO trade_log
+                    (signal_id, status, exit_reason, exit_price, exit_bar, r, walked_at, note)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(signal_id) DO UPDATE SET
+                    status = excluded.status,
+                    exit_reason = excluded.exit_reason,
+                    exit_price = excluded.exit_price,
+                    exit_bar = excluded.exit_bar,
+                    r = excluded.r,
+                    walked_at = excluded.walked_at,
+                    note = excluded.note
+                """,
+                (signal_id, status, exit_reason, exit_price, exit_bar, r, now, note),
+            )
+            await db.commit()
 
     # ─── Rule engine ledger ───────────────────────────────────────────────
     async def insert_rule_fire(

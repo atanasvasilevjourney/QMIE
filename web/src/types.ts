@@ -161,6 +161,44 @@ export type Health = {
   paper?: { enabled?: boolean; places_orders?: boolean }
 }
 
+export type TradeLogRow = {
+  signal_id: number
+  received_at?: string | null
+  strategy?: string | null
+  symbol?: string | null
+  side?: string | null
+  grade?: string | null
+  timeframe?: string | null
+  signal_price?: number | null
+  stop_loss?: number | null
+  take_profit?: number | null
+  status?: string | null
+  exit_reason?: string | null
+  exit_price?: number | null
+  exit_bar?: string | null
+  r?: number | null
+  note?: string | null
+  places_orders?: boolean
+}
+
+export type TradeLogReport = {
+  places_orders: boolean
+  note?: string
+  summary: {
+    signals: number
+    resolved: number
+    wins: number
+    losses: number
+    open: number
+    no_levels: number
+    no_bars: number
+    win_rate: number | null
+    expectancy_r: number | null
+    by_strategy: { strategy: string; n: number; expectancy_r: number }[]
+  }
+  rows: TradeLogRow[]
+}
+
 export type JournalFill = {
   id: number
   signal_id: number
