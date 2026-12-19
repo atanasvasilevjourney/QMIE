@@ -53,15 +53,21 @@ def run_channel_backtest(
     """Evaluate channel rules on every closed bar after warmup."""
     cfg = cfg or ChannelConfig()
     tf = timeframe.lower()
-    if len(df) < cfg.min_bars + WARMUP_EXTRA:
+    warmup = cfg.min_bars_for_modes(modes) + WARMUP_EXTRA
+    if len(df) < warmup:
         return []
 
     feats = build_feature_frame(df, cfg)
+    rgd_feats = None
+    if "rgd" in modes:
+        from channel.rgd import build_rgd_frame
+
+        rgd_feats = build_rgd_frame(df, tf, cfg.rgd)
     rows: list[ChannelBacktestRow] = []
-    start = cfg.min_bars
+    start = cfg.min_bars_for_modes(modes)
 
     for i in range(start, len(feats)):
-        setup: ChannelSetup | None = pick_setup(symbol, tf, feats, i, cfg, modes)
+        setup: ChannelSetup | None = pick_setup(symbol, tf, feats, i, cfg, modes, rgd_feats=rgd_feats)
         if setup is None:
             continue
         side_s = setup.side.value
