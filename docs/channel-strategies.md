@@ -36,13 +36,20 @@ Alerts use strategies `QMIE-ChannelBreakout-{tf}` and `QMIE-ChannelMR-{tf}`. Des
 
 Separate from `python -m backtest.run` (TEMA engine). Walks every bar through the same rules as live, then scores fixed SL/TP (conservative same-bar = LOSS).
 
+Breakout only (skip mean reversion):
+
 ```bash
 cd python
-python -m backtest.channel_run \
+python -m backtest.platform channel \
   --symbols BTCUSDT ETHUSDT SOLUSDT \
   --tf 4h 1d \
+  --modes breakout \
   --start 2024-01-01 --end 2025-11-30 \
   --split 2025-01-01
 ```
+
+(`python -m backtest.channel_run` with the same flags is equivalent.)
+
+Frozen IS/OOS table: [`channel-backtest-baseline.md`](channel-backtest-baseline.md).
 
 Parquet: `python/backtest/results/channel_latest.parquet` (gitignored).
