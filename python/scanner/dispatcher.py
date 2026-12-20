@@ -21,6 +21,7 @@ import pandas as pd
 
 from db import Database
 from models import AssetClass, EventType, Grade, Side, TVSignal
+from notifier_delivery import DiscordDelivery
 from notifiers.base import Notifier
 from security import IdempotencyStore
 
@@ -219,10 +220,7 @@ class SignalDispatcher:
         # Fan out (fire-and-forget). Wrap in a re-built TVSignal w/ extra fields.
         notify_sig = TVSignal.model_validate(sig_dict)
 
-        await asyncio.gather(
-            *(n.send_signal(notify_sig, None) for n in self.notifiers if n.enabled),
-            return_exceptions=True,
-        )
+        await self._fan_out(notify_sig, sig_id)
         if self.max_per_day > 0:
             self._day_counts[key] += 1
         logger.info(
@@ -252,16 +250,35 @@ class SignalDispatcher:
         sig_dict = sig.model_dump()
         sig_dict["chart_url"] = chart_url
         notify_sig = TVSignal.model_validate(sig_dict)
-        await asyncio.gather(
-            *(n.send_signal(notify_sig, None) for n in self.notifiers if n.enabled),
-            return_exceptions=True,
-        )
+        await self._fan_out(notify_sig, sig_id)
         logger.info(
             "INBOUND %s %s %s %s reason=%s",
             sig.symbol, tf, sig.side.value if sig.side else "-",
             sig.strategy, sig.reason,
         )
         return True
+
+    async def _fan_out(self, notify_sig: TVSignal, sig_id: int) -> None:
+        enabled = [n for n in self.notifiers if n.enabled]
+        if not enabled:
+            return
+        results = await asyncio.gather(
+            *(n.send_signal(notify_sig, None) for n in enabled),
+            return_exceptions=True,
+        )
+        for n, res in zip(enabled, results):
+            if isinstance(res, Exception):
+                logger.error("[%s] notify failed: %s", n.name, res)
+                continue
+            if isinstance(res, DiscordDelivery) and sig_id:
+                try:
+                    await self.db.update_signal_discord_delivery(
+                        sig_id,
+                        message_id=res.message_id,
+                        channel_id=res.channel_id,
+                    )
+                except Exception:
+                    logger.exception("discord delivery persist failed (non-fatal)")
 
     async def _maybe_paper(self, sig: TVSignal, signal_id: int) -> None:
         paper = self.paper
