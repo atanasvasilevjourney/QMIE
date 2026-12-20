@@ -4,7 +4,7 @@ from __future__ import annotations
 import pandas as pd
 
 from channel.config import ChannelConfig
-from scanner.indicators import adx, atr, ema
+from scanner.indicators import adx, atr, ema, true_range
 
 
 def build_feature_frame(df: pd.DataFrame, cfg: ChannelConfig) -> pd.DataFrame:
@@ -26,6 +26,12 @@ def build_feature_frame(df: pd.DataFrame, cfg: ChannelConfig) -> pd.DataFrame:
     atr_pct = (atr_s / h["close"].replace(0, pd.NA)) * 100.0
     dist_atr = (h["close"] - ema_s) / atr_s.replace(0, pd.NA)
 
+    ek = cfg.envelope.smooth
+    kc_mid = ema(h["close"], ek)
+    kc_tr = ema(true_range(h), ek)
+    kc_upper = kc_mid + cfg.envelope.width * kc_tr
+    kc_lower = kc_mid - cfg.envelope.width * kc_tr
+
     out = pd.DataFrame(
         {
             "open": h["open"],
@@ -42,6 +48,10 @@ def build_feature_frame(df: pd.DataFrame, cfg: ChannelConfig) -> pd.DataFrame:
             "width_atr": width_atr,
             "width_atr_prev": width_atr_prev,
             "dist_atr": dist_atr,
+            "kc_mid": kc_mid,
+            "kc_upper": kc_upper,
+            "kc_lower": kc_lower,
+            "kc_tr": kc_tr,
         },
         index=h.index,
     )
