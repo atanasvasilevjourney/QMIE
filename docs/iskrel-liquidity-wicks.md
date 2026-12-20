@@ -28,3 +28,7 @@ ISKREL_LIQ_TIMEFRAMES=15m,1h,4h,1d
 - `POST /iskrel/liq/once?tf=15m&notify=false` — dry run
 
 Manual entry only; not FTMO automation.
+
+## TradingView
+
+Add `pine/iskrel_liquidity.pine` to your chart (same defaults as server). Boxes ≈ equal pools; triangles = sweep signals. Server uses causal pivot confirmation; TV may label one bar earlier on the last bar — use **closed bar** for decisions.
