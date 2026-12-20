@@ -25,6 +25,18 @@ class MeanReversionConfig(BaseModel):
     stretch_atr: float = 2.0
 
 
+class EnvelopeConfig(BaseModel):
+    """Keltner-style band mean reversion (Pine: EMA mid, EMA(TR) width)."""
+
+    smooth: int = 20
+    width: float = 2.3
+    sl_pad_atr: float = 0.1
+    touch_tol_atr: float = 0.05
+    require_green: bool = True
+    require_capitulation: bool = True  # prior bar tags Donchian extreme
+    require_prev_below_mid: bool = True  # long: prior close below Keltner mid
+
+
 class GatesConfig(BaseModel):
     min_atr_pct: float = 0.15
     max_atr_pct: float = 6.0
@@ -40,13 +52,15 @@ class ChannelConfig(BaseModel):
     features: FeaturesConfig = Field(default_factory=FeaturesConfig)
     breakout: BreakoutConfig = Field(default_factory=BreakoutConfig)
     mean_reversion: MeanReversionConfig = Field(default_factory=MeanReversionConfig)
+    envelope: EnvelopeConfig = Field(default_factory=EnvelopeConfig)
     gates: GatesConfig = Field(default_factory=GatesConfig)
     risk: RiskConfig = Field(default_factory=RiskConfig)
 
     @property
     def min_bars(self) -> int:
         f = self.features
-        return max(f.donchian_len, f.ema_len, f.atr_len, f.adx_len) + 5
+        env = self.envelope.smooth
+        return max(f.donchian_len, f.ema_len, f.atr_len, f.adx_len, env) + 5
 
 
 def load_channel_config(path: Path) -> ChannelConfig:

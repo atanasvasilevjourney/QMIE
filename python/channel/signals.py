@@ -9,7 +9,7 @@ import pandas as pd
 from channel.config import ChannelConfig
 from models import Side
 
-ChannelMode = Literal["breakout", "mean_reversion"]
+ChannelMode = Literal["breakout", "mean_reversion", "envelope"]
 
 
 @dataclass(frozen=True)
@@ -189,6 +189,102 @@ def eval_mean_reversion(
     )
 
 
+def eval_envelope_reversion(
+    symbol: str,
+    timeframe: str,
+    feats: pd.DataFrame,
+    i: int,
+    cfg: ChannelConfig,
+) -> Optional[ChannelSetup]:
+    """Keltner lower-band tap + reclaim (long) / upper-band tap + reject (short)."""
+    if i < 1:
+        return None
+    row, prev = feats.iloc[i], feats.iloc[i - 1]
+    if not _gates_ok(row, prev, cfg):
+        return None
+
+    env = cfg.envelope
+    tol = env.touch_tol_atr * float(row.get("atr") or 0)
+    atr_v = float(row["atr"])
+    close = float(row["close"])
+    open_ = float(row["open"])
+    low = float(row["low"])
+    high = float(row["high"])
+
+    kc_mid = float(row["kc_mid"])
+    kc_upper = float(row["kc_upper"])
+    kc_lower = float(row["kc_lower"])
+    prev_low = float(prev["low"])
+    prev_high = float(prev["high"])
+    prev_kc_lower = float(prev["kc_lower"])
+    prev_kc_upper = float(prev["kc_upper"])
+    prev_don_lo = float(prev["don_lo"])
+    prev_don_hi = float(prev["don_hi"])
+
+    touched_lower = prev_low <= prev_kc_lower + max(tol, 1e-12)
+    touched_upper = prev_high >= prev_kc_upper - max(tol, 1e-12)
+
+    side: Optional[Side] = None
+    reason = ""
+    prev_mid = float(prev["kc_mid"])
+    prev_close = float(prev["close"])
+    if touched_lower and close > kc_lower:
+        if env.require_green and close <= open_:
+            return None
+        if env.require_capitulation and not (prev_low <= prev_don_lo):
+            return None
+        if env.require_prev_below_mid and prev_close >= prev_mid:
+            return None
+        if close >= kc_mid:
+            return None
+        side = Side.BUY
+        reason = "envelope_mr_long"
+    elif touched_upper and close < kc_upper:
+        if env.require_green and close >= open_:
+            return None
+        if env.require_capitulation and not (prev_high >= prev_don_hi):
+            return None
+        if env.require_prev_below_mid and prev_close <= prev_mid:
+            return None
+        if close <= kc_mid:
+            return None
+        side = Side.SELL
+        reason = "envelope_mr_short"
+    else:
+        return None
+
+    if side is Side.BUY:
+        sw = min(low, prev_low, kc_lower)
+        stop = sw - env.sl_pad_atr * atr_v
+        tp = kc_upper
+    else:
+        sw = max(high, prev_high, kc_upper)
+        stop = sw + env.sl_pad_atr * atr_v
+        tp = kc_lower
+
+    ts = feats.index[i]
+    return ChannelSetup(
+        symbol=symbol,
+        timeframe=timeframe,
+        mode="envelope",
+        side=side,
+        bar_ts=ts,
+        signal_price=close,
+        stop_loss=float(stop),
+        take_profit=float(tp),
+        reason=reason,
+        features={
+            "kc_mid": kc_mid,
+            "kc_upper": kc_upper,
+            "kc_lower": kc_lower,
+            "don_hi": float(row["don_hi"]),
+            "don_lo": float(row["don_lo"]),
+            "atr": atr_v,
+            "adx": float(row.get("adx") or 0),
+        },
+    )
+
+
 def pick_setup(
     symbol: str,
     timeframe: str,
@@ -204,6 +300,10 @@ def pick_setup(
             candidates.append(s)
     if "mean_reversion" in modes:
         s = eval_mean_reversion(symbol, timeframe, feats, i, cfg)
+        if s:
+            candidates.append(s)
+    if "envelope" in modes:
+        s = eval_envelope_reversion(symbol, timeframe, feats, i, cfg)
         if s:
             candidates.append(s)
     if not candidates:
