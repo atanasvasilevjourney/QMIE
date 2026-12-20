@@ -42,6 +42,18 @@ class TestProperties:
                      webhook_secret="x")
         assert s.webhook_allowlist == ["1.2.3.4", "5.6.7.8"]
 
+    def test_discord_webhook_routes_map(self):
+        s = Settings(
+            webhook_secret="x",
+            discord_webhook_routes=(
+                "tema=https://discord.com/api/webhooks/a/1,"
+                "QMIE-Scanner=https://discord.com/api/webhooks/b/2"
+            ),
+        )
+        m = s.discord_webhook_routes_map
+        assert m["tema"].endswith("/a/1")
+        assert m["qmie-scanner"].endswith("/b/2")
+
 
 class TestValidateRuntime:
     def test_sig_min_adx_frozen_default(self):
