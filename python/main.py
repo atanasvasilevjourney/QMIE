@@ -344,6 +344,9 @@ async def lifespan(app: FastAPI):
         iskrel_liq_channel_compression=s.iskrel_liq_channel_compression,
         iskrel_liq_channel_max_width_atr=s.iskrel_liq_channel_max_width_atr,
         iskrel_liq_channel_structure_lookback=s.iskrel_liq_channel_structure_lookback,
+        setup_trend_filter_enabled=s.setup_trend_filter_enabled,
+        setup_trend_filter_tf=s.setup_trend_filter_tf,
+        setup_trend_filter_ema_len=s.setup_trend_filter_ema_len,
         rule_engine_enabled=(
             s.rule_engine_enabled
             and s.rule_engine_live_scan

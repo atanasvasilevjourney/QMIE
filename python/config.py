@@ -117,6 +117,12 @@ class Settings(BaseSettings):
     paper_notional_usdt: float = 1000.0
     paper_notify_exits:  bool = False
 
+    # ─── Setup lanes trend filter (channel + Iskrel S/D + liq; not TEMA) ─
+    # No 15m short above 15m 200 EMA; no 15m long below (symmetric).
+    setup_trend_filter_enabled: bool = True
+    setup_trend_filter_tf: str = "15m"
+    setup_trend_filter_ema_len: int = 200
+
     # ─── Ranked asset allocation (which alerts to take, suggested size) ─
     alloc_mode:        str = "ranked"   # ranked | all | rotation
     alloc_top_long:    int = 3
