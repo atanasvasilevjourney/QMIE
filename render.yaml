@@ -26,6 +26,12 @@ services:
         value: okx
       - key: SIG_MIN_ADX
         value: "20"
+      - key: SCAN_TIMEFRAMES
+        value: 15m,1h,4h,1d
+      - key: SCAN_HTF_MAP
+        value: 15m:1h,1h:4h,4h:1d,1d:1w
+      - key: DISCORD_ENABLED
+        value: "true"
       - key: DB_URL
         value: sqlite+aiosqlite:///./data/qmie.db
       - key: DISCORD_WEBHOOK_URL
@@ -59,7 +65,7 @@ services:
       - key: ISKREL_SD_NOTIFY
         value: "true"
       - key: ISKREL_SD_TIMEFRAMES
-        value: "4h"
+        value: 15m,1h,4h,1d
       - key: ISKREL_SD_REQUIRE_TEMA
         value: "true"
       - key: ISKREL_SD_MIN_GRADE
