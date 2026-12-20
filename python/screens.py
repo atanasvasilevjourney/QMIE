@@ -93,6 +93,7 @@ def _is_channel(flat: dict[str, Any]) -> bool:
         "Channel" in strat
         or setup.startswith("channel_")
         or reason.startswith("channel_")
+        or reason.startswith("rgd_")
     )
 
 

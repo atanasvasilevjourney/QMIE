@@ -177,6 +177,8 @@ class DiscordNotifier(Notifier):
             title_action = "CHANNEL BREAKOUT LONG" if side is Side.BUY else "CHANNEL BREAKOUT SHORT"
         elif setup == "channel_mr" or "channelmr" in strat.replace("-", ""):
             title_action = "CHANNEL MR LONG" if side is Side.BUY else "CHANNEL MR SHORT"
+        elif setup == "channel_rgd" or "channelrgd" in strat.replace("-", ""):
+            title_action = "RGD DONCHIAN LONG" if side is Side.BUY else "RGD DONCHIAN SHORT"
         elif "scanner" in strat:
             title_action = "TEMA BUY — LEVERAGE" if side is Side.BUY else "TEMA SELL — LEVERAGE"
         if sig.event.value in ("exit", "close"):
