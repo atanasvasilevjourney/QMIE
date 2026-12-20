@@ -339,6 +339,11 @@ async def lifespan(app: FastAPI):
         iskrel_liq_penetration_atr=s.iskrel_liq_penetration_atr,
         iskrel_liq_impulse_range_atr=s.iskrel_liq_impulse_range_atr,
         iskrel_liq_min_wick_pct=s.iskrel_liq_min_wick_pct,
+        iskrel_liq_channel_enabled=s.iskrel_liq_channel_enabled,
+        iskrel_liq_channel_min_tp_rr=s.iskrel_liq_channel_min_tp_rr,
+        iskrel_liq_channel_compression=s.iskrel_liq_channel_compression,
+        iskrel_liq_channel_max_width_atr=s.iskrel_liq_channel_max_width_atr,
+        iskrel_liq_channel_structure_lookback=s.iskrel_liq_channel_structure_lookback,
         rule_engine_enabled=(
             s.rule_engine_enabled
             and s.rule_engine_live_scan
