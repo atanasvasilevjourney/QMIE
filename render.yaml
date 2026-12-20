@@ -86,3 +86,11 @@ services:
         value: "true"
       - key: ISKREL_LIQ_CHANNEL_MAX_WIDTH_ATR
         value: "2.5"
+      - key: ISKREL_LIQ_MTF_EMA_ENABLED
+        value: "true"
+      - key: ISKREL_LIQ_MTF_EMA_LEN
+        value: "200"
+      - key: ISKREL_LIQ_MTF_EMA_APPLY_TIMEFRAMES
+        value: "15m"
+      - key: ISKREL_LIQ_MTF_EMA_CHECK_TFS
+        value: "15m,1h,4h"

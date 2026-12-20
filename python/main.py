@@ -344,6 +344,10 @@ async def lifespan(app: FastAPI):
         iskrel_liq_channel_compression=s.iskrel_liq_channel_compression,
         iskrel_liq_channel_max_width_atr=s.iskrel_liq_channel_max_width_atr,
         iskrel_liq_channel_structure_lookback=s.iskrel_liq_channel_structure_lookback,
+        iskrel_liq_mtf_ema_enabled=s.iskrel_liq_mtf_ema_enabled,
+        iskrel_liq_mtf_ema_len=s.iskrel_liq_mtf_ema_len,
+        iskrel_liq_mtf_ema_apply_timeframes=s.iskrel_liq_mtf_ema_apply_timeframes_list,
+        iskrel_liq_mtf_ema_check_tfs=s.iskrel_liq_mtf_ema_check_tfs_list,
         rule_engine_enabled=(
             s.rule_engine_enabled
             and s.rule_engine_live_scan
@@ -912,13 +916,19 @@ async def iskrel_liq_setups() -> dict[str, Any]:
         "timeframes": state.scheduler.iskrel_liq_timeframes,
         "require_tema": state.scheduler.iskrel_liq_require_tema,
         "min_grade": state.scheduler.iskrel_liq_min_grade,
+        "mtf_ema200": {
+            "enabled": state.scheduler.iskrel_liq_mtf_ema_enabled,
+            "ema_len": state.scheduler.iskrel_liq_mtf_ema_len,
+            "apply_timeframes": state.scheduler.iskrel_liq_mtf_ema_apply_timeframes,
+            "check_tfs": state.scheduler.iskrel_liq_mtf_ema_check_tfs,
+        },
         "stats": {
             "iskrel_liq_passes": state.scheduler.stats.get("iskrel_liq_passes"),
             "iskrel_liq_alerts": state.scheduler.stats.get("iskrel_liq_alerts"),
             "last_iskrel_liq_at": state.scheduler.stats.get("last_iskrel_liq_at"),
         },
         "rows": state.scheduler.last_iskrel_liq or [],
-        "note": "Equal highs/lows liquidity sweep; TP at opposing wick pool; manual entry only.",
+        "note": "Liq sweeps + optional channel/structure targets; 15m gated by MTF EMA200 when enabled.",
     }
 
 
