@@ -29,6 +29,18 @@ ISKREL_LIQ_TIMEFRAMES=15m,1h,4h,1d
 
 Manual entry only; not FTMO automation.
 
+## Backtest
+
+```bash
+cd python
+python -m backtest.iskrel_liq_run --symbols BTCUSDT ETHUSDT --tf 4h --start 2024-01-01 --split 2025-01-01
+python -m backtest.iskrel_liq_run --symbols BTCUSDT --tf 15m --start 2024-06-01 --split 2025-01-01
+```
+
+Walk-forward split **2025-01-01**; wick-pool TP (variable R). Add `--require-tema --min-adx 20` to match TEMA-gated live book.
+
+Dec 2026 rerun (BTC+ETH **4h**, no TEMA): OOS **~71%** wins but **E[R] −0.05R**, PF **~0.83** — many small-R wins vs full −1R losses. Tune impulse / `min_touches` or require TEMA before sizing real risk.
+
 ## TradingView
 
 Add `pine/iskrel_liquidity.pine` to your chart (same defaults as server). Boxes ≈ equal pools; triangles = sweep signals. Server uses causal pivot confirmation; TV may label one bar earlier on the last bar — use **closed bar** for decisions.

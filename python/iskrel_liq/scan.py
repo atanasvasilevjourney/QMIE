@@ -95,8 +95,9 @@ def _sweep_sell(
     return True
 
 
-def scan_liq_setup(
+def liq_setup_at_bar(
     df: pd.DataFrame,
+    bar_i: int,
     *,
     symbol: str,
     timeframe: str,
@@ -114,23 +115,19 @@ def scan_liq_setup(
     pivot_left: int = 3,
     pivot_right: int = 3,
 ) -> Optional[LiqSetup]:
-    """Last closed bar: sweep equal lows/highs, impulse candle, TP at opposing wick pool."""
-    if df is None or len(df) < 120:
+    if bar_i < 100 or bar_i >= len(df):
         return None
-    closed = df.iloc[:-1] if len(df) > 1 else df
-    if len(closed) < 100:
-        return None
-    i = len(closed) - 1
-    bar = closed.iloc[i]
-    bar_ts = closed.index[i]
+    closed = df.iloc[: bar_i + 1]
+    bar = closed.iloc[-1]
+    bar_ts = closed.index[-1]
     atr_s = atr_series(closed, 14)
-    atr_now = float(atr_s.iloc[i])
+    atr_now = float(atr_s.iloc[bar_i])
     if atr_now <= 0:
         return None
 
     buy_pools, sell_pools = find_liquidity_pools(
         closed,
-        i,
+        bar_i,
         atr_now,
         pivot_left=pivot_left,
         pivot_right=pivot_right,
@@ -169,12 +166,12 @@ def scan_liq_setup(
     price = float(bar["close"])
     if side == "BUY":
         sl = float(bar["low"]) - sl_atr_pad * atr_now
-        tp = nearest_wick_target(closed, i, side, price, sell_pools, buy_pools, atr_now)
+        tp = nearest_wick_target(closed, bar_i, side, price, sell_pools, buy_pools, atr_now)
         if tp <= price:
             tp = price + 1.5 * atr_now
     else:
         sl = float(bar["high"]) + sl_atr_pad * atr_now
-        tp = nearest_wick_target(closed, i, side, price, sell_pools, buy_pools, atr_now)
+        tp = nearest_wick_target(closed, bar_i, side, price, sell_pools, buy_pools, atr_now)
         if tp >= price:
             tp = price - 1.5 * atr_now
 
@@ -226,4 +223,50 @@ def scan_liq_setup(
         tema_grade=grade_s,
         tema_score=score_f,
         reason=reason,
+    )
+
+
+def scan_liq_setup(
+    df: pd.DataFrame,
+    *,
+    symbol: str,
+    timeframe: str,
+    htf_df: pd.DataFrame | None = None,
+    daily_df: pd.DataFrame | None = None,
+    require_tema: bool = False,
+    min_tema_grade: str = "A",
+    min_adx: float = 0.0,
+    sl_atr_pad: float = 0.25,
+    eq_tol_atr: float = 0.25,
+    min_touches: int = 2,
+    penetration_atr: float = 0.12,
+    impulse_range_atr: float = 0.85,
+    min_wick_pct: float = 0.30,
+    pivot_left: int = 3,
+    pivot_right: int = 3,
+) -> Optional[LiqSetup]:
+    """Last closed bar: sweep equal lows/highs, impulse candle, TP at opposing wick pool."""
+    if df is None or len(df) < 120:
+        return None
+    closed = df.iloc[:-1] if len(df) > 1 else df
+    if len(closed) < 100:
+        return None
+    return liq_setup_at_bar(
+        closed,
+        len(closed) - 1,
+        symbol=symbol,
+        timeframe=timeframe,
+        htf_df=htf_df,
+        daily_df=daily_df,
+        require_tema=require_tema,
+        min_tema_grade=min_tema_grade,
+        min_adx=min_adx,
+        sl_atr_pad=sl_atr_pad,
+        eq_tol_atr=eq_tol_atr,
+        min_touches=min_touches,
+        penetration_atr=penetration_atr,
+        impulse_range_atr=impulse_range_atr,
+        min_wick_pct=min_wick_pct,
+        pivot_left=pivot_left,
+        pivot_right=pivot_right,
     )
