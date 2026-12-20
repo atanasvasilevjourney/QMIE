@@ -13,7 +13,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-ENGINES = ("tema", "channel", "envelope", "rule", "overlay", "coil")
+ENGINES = ("tema", "channel", "envelope", "rule", "overlay", "adr_range", "coil")
 
 
 def _run_tema(rest: list[str]) -> int:
@@ -46,6 +46,12 @@ def _run_overlay(rest: list[str]) -> int:
     return overlay_run.main(rest)
 
 
+def _run_adr_range(rest: list[str]) -> int:
+    from backtest import adr_range_run
+
+    return adr_range_run.main(rest)
+
+
 def _run_coil(rest: list[str]) -> int:
     from backtest import coil_tema_book
 
@@ -63,6 +69,7 @@ def _cmd_list(_: argparse.Namespace) -> int:
     print("Envelope: Keltner band MR 50%% mid / runner (envelope_run)")
     print("Rule:     terminal rule walk-forward (rule_engine.backtest)")
     print("Overlay:  KovaView gates on TEMA slice (overlay_run)")
+    print("Adr_range: ATR% + ADR target rule ablation (adr_range_run)")
     print("Coil:     radar coil + TEMA book sim (coil_tema_book)")
     print(f"\nParquet results: {root / 'results'}")
     return 0
@@ -88,6 +95,7 @@ def main(argv: list[str] | None = None) -> int:
         "envelope": _run_envelope,
         "rule": _run_rule,
         "overlay": _run_overlay,
+        "adr_range": _run_adr_range,
         "coil": _run_coil,
     }
     return dispatch[args.engine](rest)
