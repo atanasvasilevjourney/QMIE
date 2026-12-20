@@ -169,6 +169,15 @@ class Settings(BaseSettings):
     channel_modes: str = "breakout,mean_reversion"
     channel_kline_limit: int = 300
 
+    # ─── Iskrel supply/demand + FTMO swing alerts (4h default; not TEMA score) ─
+    iskrel_sd_enabled: bool = True
+    iskrel_sd_notify: bool = True
+    iskrel_sd_timeframes: str = "4h"
+    iskrel_sd_require_tema: bool = True
+    iskrel_sd_min_grade: str = "A"
+    iskrel_sd_kline_limit: int = 350
+    iskrel_sd_tp_rr: float = 2.0
+
     # ─── LeveriScan-style 30m tape (leaderboard + CryptoGainers watch) ───
     levier_scan_enabled: bool = False
     levier_notify: bool = True
@@ -206,6 +215,10 @@ class Settings(BaseSettings):
     @property
     def channel_modes_list(self) -> list[str]:
         return [m.strip().lower() for m in self.channel_modes.split(",") if m.strip()]
+
+    @property
+    def iskrel_sd_timeframes_list(self) -> list[str]:
+        return [t.strip().lower() for t in self.iskrel_sd_timeframes.split(",") if t.strip()]
 
     @property
     def htf_map(self) -> dict[str, str]:

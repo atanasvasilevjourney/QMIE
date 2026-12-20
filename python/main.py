@@ -321,6 +321,13 @@ async def lifespan(app: FastAPI):
         channel_timeframes=s.channel_timeframes_list,
         channel_modes=tuple(s.channel_modes_list),
         channel_kline_limit=s.channel_kline_limit,
+        iskrel_sd_enabled=s.iskrel_sd_enabled,
+        iskrel_sd_notify=s.iskrel_sd_notify,
+        iskrel_sd_timeframes=s.iskrel_sd_timeframes_list,
+        iskrel_sd_require_tema=s.iskrel_sd_require_tema,
+        iskrel_sd_min_grade=s.iskrel_sd_min_grade,
+        iskrel_sd_kline_limit=s.iskrel_sd_kline_limit,
+        iskrel_sd_tp_rr=s.iskrel_sd_tp_rr,
         rule_engine_enabled=(
             s.rule_engine_enabled
             and s.rule_engine_live_scan
@@ -830,6 +837,51 @@ async def channel_once(
         "notified": prev if notify is None else notify,
         "setups": len(state.scheduler.last_channel or []),
         "channel_alerts": state.scheduler.stats.get("channel_alerts"),
+    }
+
+
+@app.get("/iskrel/sd/setups")
+async def iskrel_sd_setups() -> dict[str, Any]:
+    if state.scheduler is None:
+        raise HTTPException(503, "scanner_not_ready")
+    return {
+        "places_orders": False,
+        "enabled": state.scheduler.iskrel_sd_enabled,
+        "notify": state.scheduler.iskrel_sd_notify,
+        "timeframes": state.scheduler.iskrel_sd_timeframes,
+        "require_tema": state.scheduler.iskrel_sd_require_tema,
+        "min_grade": state.scheduler.iskrel_sd_min_grade,
+        "stats": {
+            "iskrel_sd_passes": state.scheduler.stats.get("iskrel_sd_passes"),
+            "iskrel_sd_alerts": state.scheduler.stats.get("iskrel_sd_alerts"),
+            "last_iskrel_sd_at": state.scheduler.stats.get("last_iskrel_sd_at"),
+        },
+        "rows": state.scheduler.last_iskrel_sd or [],
+        "note": "FTMO swing: manual entry; ~2R TP; risk ≤1% equity on your prop book.",
+    }
+
+
+@app.post("/iskrel/sd/once")
+async def iskrel_sd_once(tf: str = "4h", notify: bool | None = None) -> dict[str, Any]:
+    if state.scheduler is None:
+        raise HTTPException(503, "scanner_not_ready")
+    if not state.scheduler.iskrel_sd_enabled:
+        raise HTTPException(400, "iskrel_sd_disabled")
+    tfl = tf.strip().lower()
+    if tfl not in state.scheduler.iskrel_sd_timeframes:
+        raise HTTPException(400, f"timeframe_not_enabled: {tfl}")
+    prev = state.scheduler.iskrel_sd_notify
+    if notify is not None:
+        state.scheduler.iskrel_sd_notify = notify
+    try:
+        await state.scheduler._iskrel_sd_pass(tfl)
+    finally:
+        state.scheduler.iskrel_sd_notify = prev
+    return {
+        "ok": True,
+        "timeframe": tfl,
+        "setups": len(state.scheduler.last_iskrel_sd or []),
+        "iskrel_sd_alerts": state.scheduler.stats.get("iskrel_sd_alerts"),
     }
 
 

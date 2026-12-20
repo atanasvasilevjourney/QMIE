@@ -14,6 +14,7 @@ One desk (**Iskrel Crypto**, `powered by QMIE`) + one FastAPI host. Parallel sca
 | Derivatives flow | Flow → Derivatives | `/api/flow`, `FLOW_*` |
 | Bar flow screener | Flow → Screener | `/flow/screener` (+ 4h DB cache) |
 | Rule terminal | **rules** tab | `RULE_ENGINE_*`, `/rules/*` |
+| Iskrel S/D FTMO swing | Discord/Telegram | `ISKREL_SD_*`, `/iskrel/sd/*` |
 
 ## Unified backtest
 

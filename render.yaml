@@ -54,3 +54,13 @@ services:
         value: "true"
       - key: RULE_ENGINE_NOTIFY
         value: "false"
+      - key: ISKREL_SD_ENABLED
+        value: "true"
+      - key: ISKREL_SD_NOTIFY
+        value: "true"
+      - key: ISKREL_SD_TIMEFRAMES
+        value: "4h"
+      - key: ISKREL_SD_REQUIRE_TEMA
+        value: "true"
+      - key: ISKREL_SD_MIN_GRADE
+        value: "A"

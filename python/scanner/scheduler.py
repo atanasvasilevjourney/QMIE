@@ -102,6 +102,13 @@ class ScannerScheduler:
         channel_timeframes: list[str] | None = None,
         channel_modes: tuple[str, ...] = ("breakout", "mean_reversion"),
         channel_kline_limit: int = 300,
+        iskrel_sd_enabled: bool = False,
+        iskrel_sd_notify: bool = True,
+        iskrel_sd_timeframes: list[str] | None = None,
+        iskrel_sd_require_tema: bool = True,
+        iskrel_sd_min_grade: str = "A",
+        iskrel_sd_kline_limit: int = 350,
+        iskrel_sd_tp_rr: float = 2.0,
         rule_engine_enabled: bool = False,
         rule_engine_notify: bool = False,
         rule_engine_cfg: object | None = None,
@@ -172,6 +179,16 @@ class ScannerScheduler:
         self._last_channel_seen: dict[str, int] = {}
         self.last_channel: list[dict] = []
 
+        self.iskrel_sd_enabled = iskrel_sd_enabled
+        self.iskrel_sd_notify = iskrel_sd_notify
+        self.iskrel_sd_timeframes = [t.lower() for t in (iskrel_sd_timeframes or ["4h"])]
+        self.iskrel_sd_require_tema = iskrel_sd_require_tema
+        self.iskrel_sd_min_grade = iskrel_sd_min_grade
+        self.iskrel_sd_kline_limit = max(120, iskrel_sd_kline_limit)
+        self.iskrel_sd_tp_rr = iskrel_sd_tp_rr
+        self._last_iskrel_sd_seen: dict[str, int] = {}
+        self.last_iskrel_sd: list[dict] = []
+
         self.rule_engine_enabled = rule_engine_enabled and rule_engine_cfg is not None
         self.rule_engine_notify = rule_engine_notify
         self.rule_engine_cfg = rule_engine_cfg
@@ -197,6 +214,9 @@ class ScannerScheduler:
             "channel_passes": 0,
             "channel_alerts": 0,
             "last_channel_at": None,
+            "iskrel_sd_passes": 0,
+            "iskrel_sd_alerts": 0,
+            "last_iskrel_sd_at": None,
             "rule_engine_passes": 0,
             "rule_engine_fires": 0,
             "last_rule_engine_at": None,
@@ -220,6 +240,9 @@ class ScannerScheduler:
         if self.channel_enabled:
             for tf in self.channel_timeframes:
                 self._last_channel_seen[tf] = _last_close_ts(now, _tf_seconds(tf))
+        if self.iskrel_sd_enabled:
+            for tf in self.iskrel_sd_timeframes:
+                self._last_iskrel_sd_seen[tf] = _last_close_ts(now, _tf_seconds(tf))
         if self.rule_engine_enabled and self.rule_engine_cfg is not None:
             for tf in getattr(self.rule_engine_cfg, "scan").timeframes:
                 self._last_rule_seen[str(tf).lower()] = _last_close_ts(
@@ -322,6 +345,19 @@ class ScannerScheduler:
                         self._last_channel_seen[tf] = cur
                     except Exception:
                         logger.exception("Channel pass failed tf=%s", tf)
+                        self.stats["errors"] += 1
+
+        if self.iskrel_sd_enabled:
+            for tf in self.iskrel_sd_timeframes:
+                tf_sec = _tf_seconds(tf)
+                cur = _last_close_ts(now, tf_sec)
+                last = self._last_iskrel_sd_seen.get(tf, 0)
+                if (cur > last) and (now - cur >= 5):
+                    try:
+                        await self._iskrel_sd_pass(tf)
+                        self._last_iskrel_sd_seen[tf] = cur
+                    except Exception:
+                        logger.exception("Iskrel S/D pass failed tf=%s", tf)
                         self.stats["errors"] += 1
 
         if self.rule_engine_enabled and self.rule_engine_cfg is not None:
@@ -679,6 +715,95 @@ class ScannerScheduler:
         self.stats["last_channel_at"] = int(time.time())
         logger.info(
             "Channel pass tf=%s: symbols=%d setups=%d alerts=%d",
+            tf,
+            len(symbols),
+            len(rows),
+            alerts,
+        )
+
+    async def _iskrel_sd_pass(self, tf: str) -> None:
+        from iskrel_sd.alert import setup_to_tvsignal
+        from iskrel_sd.scan import scan_sd_setup
+
+        symbols = await self.universe.get()
+        if not symbols:
+            return
+        htf = self.htf_map.get(tf)
+        limit = self.iskrel_sd_kline_limit
+        rows: list[dict] = []
+        alerts = 0
+
+        async def one(sym: str):
+            async with self.sem:
+                try:
+                    df = await self.client.fetch_klines(sym, tf, limit=limit)
+                    if df is None or len(df) < 120:
+                        return None
+                    htf_df = None
+                    daily_df = None
+                    if htf:
+                        try:
+                            htf_df = await self.client.fetch_klines(sym, htf, limit=limit)
+                        except Exception:
+                            htf_df = None
+                    if htf == "1d":
+                        daily_df = htf_df
+                    elif htf:
+                        try:
+                            daily_df = await self.client.fetch_klines(sym, "1d", limit=250)
+                        except Exception:
+                            daily_df = None
+                    return scan_sd_setup(
+                        df,
+                        symbol=sym,
+                        timeframe=tf,
+                        htf_df=htf_df,
+                        daily_df=daily_df,
+                        require_tema=self.iskrel_sd_require_tema,
+                        min_tema_grade=self.iskrel_sd_min_grade,
+                        min_adx=self.sig_min_adx,
+                        tp_rr=self.iskrel_sd_tp_rr,
+                    )
+                except Exception as exc:
+                    logger.warning("iskrel_sd %s %s: %s", sym, tf, exc)
+                    return None
+
+        gathered = await asyncio.gather(*(one(s) for s in symbols))
+        for setup in gathered:
+            if setup is None:
+                continue
+            z = setup.zone
+            rows.append(
+                {
+                    "symbol": setup.symbol,
+                    "timeframe": setup.timeframe,
+                    "side": setup.side,
+                    "zone_kind": z.kind,
+                    "zone_top": z.top,
+                    "zone_bottom": z.bottom,
+                    "price": setup.signal_price,
+                    "stop_loss": setup.stop_loss,
+                    "take_profit": setup.take_profit,
+                    "tema_grade": setup.tema_grade,
+                    "bar_time": setup.bar_ts.isoformat(),
+                    "reason": setup.reason,
+                }
+            )
+            if self.iskrel_sd_notify:
+                sig = setup_to_tvsignal(setup)
+                try:
+                    if await self.dispatcher.dispatch_inbound(sig):
+                        alerts += 1
+                        self.stats["alerts_dispatched"] += 1
+                        self.stats["iskrel_sd_alerts"] += 1
+                except Exception:
+                    logger.exception("iskrel_sd dispatch failed %s", setup.symbol)
+
+        self.last_iskrel_sd = sorted(rows, key=lambda r: (r["timeframe"], r["symbol"]))
+        self.stats["iskrel_sd_passes"] += 1
+        self.stats["last_iskrel_sd_at"] = int(time.time())
+        logger.info(
+            "Iskrel S/D pass tf=%s: symbols=%d setups=%d alerts=%d",
             tf,
             len(symbols),
             len(rows),
