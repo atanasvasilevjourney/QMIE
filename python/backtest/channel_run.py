@@ -61,7 +61,7 @@ def _parse_args(argv=None):
     return p.parse_args(argv)
 
 
-def main(argv=None) -> None:
+def main(argv=None) -> int:
     args = _parse_args(argv)
     start = date.fromisoformat(args.start)
     end = date.fromisoformat(args.end)
@@ -107,7 +107,7 @@ def main(argv=None) -> None:
 
     print(f"\nTotal signals: {len(df_out)}")
     if df_out.empty:
-        return
+        return 0
 
     split_date = date.fromisoformat(args.split) if args.split else None
     if split_date:
@@ -125,7 +125,8 @@ def main(argv=None) -> None:
         print(summarize(df_out, "All"))
 
     print(f"\nSaved: {latest}\n       {stamped}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
