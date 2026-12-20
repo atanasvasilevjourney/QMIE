@@ -47,9 +47,16 @@ class Settings(BaseSettings):
     discord_webhook_url:    Optional[str] = None
     # Optional: tema=https://...,daily=https://... (bucket or exact strategy id)
     discord_webhook_routes: str = ""
+    # Copy any trade alert whose symbol is on FTMO Crypto CFD list (all strategies).
+    discord_webhook_ftmo_mirror: Optional[str] = None
+    discord_ftmo_mirror_enabled: bool = True
+    discord_ftmo_mirror_paper_exits: bool = False
     discord_username:       str = "QMIE"
     discord_avatar_url:     str = ""
     discord_enabled:        bool = True
+
+    ftmo_symbols_api_url: str = "https://ftmo.com/wp-json/ftmo/symbols"
+    ftmo_symbols_ttl_sec: int = 86_400
 
     telegram_bot_token:     Optional[str] = None
     telegram_chat_id:       Optional[str] = None
