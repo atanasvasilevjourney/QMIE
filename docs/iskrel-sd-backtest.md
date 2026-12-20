@@ -29,8 +29,8 @@ python -m backtest.run --symbols BTCUSDT ETHUSDT SOLUSDT BNBUSDT XRPUSDT \
 | Lane | OOS closed (5 symbols, 4h) | PF | Verdict |
 |------|----------------------------|-----|---------|
 | TEMA A/A+ + ADX ≥ 20 | ~929 | ~1.60 | **Primary measured edge** — matches live scanner. |
-| S/D tap only, 2R TP | ~586 | ~1.62 | Exploratory; exit model differs from scanner ATR levels. |
-| S/D + TEMA + ADX 20 | ~15–30 est. | noisy | **Too few trades** for a standalone “make money” strategy; use as Discord confluence. |
+| S/D tap only, 2R TP | **586** | **1.62** | OOS E[R] **+0.34R**; exploratory — exit model differs from scanner ATR levels. |
+| S/D + TEMA + ADX 20 (prod) | **16** OOS (**19** all) | 8.67 | OOS win **81%**, E[R] **+1.44R** — **sample too small**; confluence alerts only. |
 
 QMIE does not execute orders. R-multiples ignore fees, slippage, and prop-firm rules.
 
