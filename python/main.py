@@ -67,6 +67,9 @@ from config import Settings, get_settings
 from db import Database
 from models import Grade, JournalClose, JournalCreate, TVSignal
 from notifiers import DiscordNotifier, Notifier, TelegramNotifier
+from notifiers.discord_ftmo_mirror import FtmoMirrorDiscordNotifier
+from notifiers.discord_routing import RoutedDiscordNotifier
+from ftmo import FtmoSymbolRegistry
 from scanner.allocator import AllocConfig
 from scanner.dispatcher import SignalDispatcher
 from scanner.exchange_clients import get_client
@@ -113,6 +116,7 @@ class AppState:
         self.rule_engine_cfg = None
         self.paper: PaperBook | None = None
         self.flow_cache: DerivativesFlowCache | None = None
+        self.ftmo_symbols: FtmoSymbolRegistry | None = None
         self.start_time: float = 0.0
 
 
@@ -147,15 +151,54 @@ async def lifespan(app: FastAPI):
             logger.warning("Redis unavailable: %s", e)
     state.idem = IdempotencyStore(ttl_sec=s.dedup_ttl_sec, redis=redis_client)
 
+    ftmo_registry = FtmoSymbolRegistry(
+        api_url=s.ftmo_symbols_api_url,
+        ttl_sec=s.ftmo_symbols_ttl_sec,
+    )
+    await ftmo_registry.refresh(force=True)
+    state.ftmo_symbols = ftmo_registry
+
     # Notifiers
     notifiers: list[Notifier] = []
     if s.discord_enabled and s.discord_webhook_url:
-        notifiers.append(DiscordNotifier(
-            webhook_url=s.discord_webhook_url,
-            username=s.discord_username,
-            avatar_url=s.discord_avatar_url or "",
-        ))
-        logger.info("Discord notifier armed")
+        d_kw: dict = {
+            "username": s.discord_username,
+            "avatar_url": s.discord_avatar_url or "",
+        }
+        route_map = s.discord_webhook_routes_map
+        if route_map:
+            discord_core: Notifier = RoutedDiscordNotifier(
+                default_webhook=s.discord_webhook_url,
+                routes=route_map,
+                **d_kw,
+            )
+            logger.info(
+                "Discord notifier armed (routed keys=%s)",
+                sorted(route_map.keys()),
+            )
+        else:
+            discord_core = DiscordNotifier(
+                webhook_url=s.discord_webhook_url,
+                **d_kw,
+            )
+            logger.info("Discord notifier armed")
+        discord_out: Notifier = discord_core
+        if (
+            s.discord_ftmo_mirror_enabled
+            and s.discord_webhook_ftmo_mirror
+        ):
+            discord_out = FtmoMirrorDiscordNotifier(
+                discord_core,
+                ftmo_webhook=s.discord_webhook_ftmo_mirror,
+                is_ftmo_symbol=ftmo_registry.contains,
+                mirror_paper_exits=s.discord_ftmo_mirror_paper_exits,
+                **d_kw,
+            )
+            logger.info(
+                "Discord FTMO mirror armed (%d crypto symbols)",
+                len(ftmo_registry.symbols()),
+            )
+        notifiers.append(discord_out)
     if s.telegram_enabled and s.telegram_bot_token and s.telegram_chat_id:
         notifiers.append(TelegramNotifier(
             bot_token=s.telegram_bot_token,
@@ -405,6 +448,11 @@ async def lifespan(app: FastAPI):
         for n in state.notifiers:
             try: await n.close()
             except Exception: logger.exception("notifier close failed")
+        if state.ftmo_symbols:
+            try:
+                await state.ftmo_symbols.close()
+            except Exception:
+                logger.exception("ftmo symbol registry close failed")
 
 
 # ─── App ─────────────────────────────────────────────────────────────────
