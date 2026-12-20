@@ -190,6 +190,11 @@ class Settings(BaseSettings):
     iskrel_liq_penetration_atr: float = 0.12
     iskrel_liq_impulse_range_atr: float = 0.85
     iskrel_liq_min_wick_pct: float = 0.30
+    iskrel_liq_channel_enabled: bool = True
+    iskrel_liq_channel_min_tp_rr: float = 1.0
+    iskrel_liq_channel_compression: bool = True
+    iskrel_liq_channel_max_width_atr: float = 2.5
+    iskrel_liq_channel_structure_lookback: int = 96
 
     # ─── LeveriScan-style 30m tape (leaderboard + CryptoGainers watch) ───
     levier_scan_enabled: bool = False
