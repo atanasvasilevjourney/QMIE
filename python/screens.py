@@ -30,6 +30,17 @@ def _s(v: Any) -> str:
     return str(v or "").strip()
 
 
+def _adr_pct_of(flat: dict[str, Any]) -> Optional[float]:
+    direct = _f(flat.get("adr_pct"))
+    if direct is not None:
+        return direct
+    return None
+
+
+def _tp_adr_of(flat: dict[str, Any]) -> Optional[float]:
+    return _f(flat.get("tp_adr"))
+
+
 def _f(v: Any) -> Optional[float]:
     if v is None or v == "":
         return None
@@ -149,6 +160,8 @@ def _blank_row(symbol: str) -> dict[str, Any]:
         "stop_loss": None,
         "take_profit": None,
         "atr_pct": None,
+        "adr_pct": None,
+        "tp_adr": None,
         "adx": None,
         "radar_color": None,
         "coil_width_pct": None,
@@ -290,6 +303,8 @@ def build_screens(
             "stop_loss": _f(flat.get("stop_loss")),
             "take_profit": _f(flat.get("take_profit")),
             "atr_pct": atr_pct_of(flat),
+            "adr_pct": _adr_pct_of(flat),
+            "tp_adr": _tp_adr_of(flat),
             "adx": _f(flat.get("adx") or flat.get("adx_value")),
         }
         upsert(sym, sources=src, tf=tf, extra=extra)

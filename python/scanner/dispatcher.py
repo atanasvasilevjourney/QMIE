@@ -193,6 +193,10 @@ class SignalDispatcher:
             alloc_cluster=result.alloc_cluster,
             alloc_regime=result.alloc_regime,
             norm_score=result.norm_score,
+            adr_value=result.adr_value,
+            adr_pct=result.adr_pct,
+            sl_adr=result.sl_adr,
+            tp_adr=result.tp_adr,
         )
 
         # Persist (idempotent by idempotency_key)

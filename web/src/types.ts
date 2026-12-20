@@ -743,6 +743,8 @@ export type ScreenRow = {
   stop_loss?: number | null
   take_profit?: number | null
   atr_pct?: number | null
+  adr_pct?: number | null
+  tp_adr?: number | null
   adx?: number | null
   radar_color?: string | null
   coil_width_pct?: number | null

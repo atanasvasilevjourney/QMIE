@@ -41,6 +41,7 @@ from .indicators import (
     adx, atr, ema, recent_sr_zones, rsi,
     triple_ema_dir, nearest_sr_distance,
 )
+from .range_measures import adr_metrics_for_target
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,10 @@ class ScanResult:
     norm_score:    Optional[float] = None  # ARS lookback ROC %
     ma_ok:         Optional[bool] = None
     force_dispatch: bool = False           # rotation switch: bypass min grade
+    adr_value:     Optional[float] = None  # daily ADR(14) absolute
+    adr_pct:       Optional[float] = None  # ADR / daily close × 100
+    sl_adr:        Optional[float] = None  # |entry − SL| / ADR
+    tp_adr:        Optional[float] = None  # |entry − TP| / ADR
 
 
 @dataclass
@@ -282,6 +287,24 @@ def compute_signal(
     else:
         sl = tp = last_close
 
+    adr_value: Optional[float] = None
+    adr_pct_out: Optional[float] = None
+    sl_adr: Optional[float] = None
+    tp_adr: Optional[float] = None
+    if daily_df is not None and len(daily_df) >= 14:
+        adr_m = adr_metrics_for_target(
+            entry=last_close,
+            stop_loss=sl,
+            take_profit=tp,
+            side=side,
+            daily_df=daily_df,
+        )
+        if adr_m is not None:
+            adr_value = round(adr_m.adr_value, 8)
+            adr_pct_out = adr_m.adr_pct
+            sl_adr = round(adr_m.sl_adr, 3) if adr_m.sl_adr is not None else None
+            tp_adr = round(adr_m.tp_adr, 3) if adr_m.tp_adr is not None else None
+
     # ─── Daily trend (EMA199 on 1D — same slow TMA) ──────────────────────
     daily_trend = "unknown"
     if daily_df is not None and len(daily_df) >= 199:
@@ -325,6 +348,10 @@ def compute_signal(
         },
         reason=_explain(side, tma_d, ema_d, rsi_d, adx_d, htf_d, sr_d),
         daily_trend=daily_trend,
+        adr_value=adr_value,
+        adr_pct=adr_pct_out,
+        sl_adr=sl_adr,
+        tp_adr=tp_adr,
     )
 
 

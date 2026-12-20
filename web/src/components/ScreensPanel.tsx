@@ -120,6 +120,8 @@ function ScreenRowCard({
         <div className="screen-row-meta">
           {row.cluster && <span className={modalHit ? 'text-cyan' : ''}>{row.cluster}</span>}
           {row.atr_pct != null && <span>ATR {row.atr_pct.toFixed(2)}%</span>}
+          {row.adr_pct != null && <span>ADR {row.adr_pct.toFixed(2)}%</span>}
+          {row.tp_adr != null && <span>TP {row.tp_adr.toFixed(2)}×ADR</span>}
           {row.adx != null && <span>ADX {row.adx.toFixed(0)}</span>}
           {row.sources.map((s) => (
             <span key={s} className="meta-chip">
