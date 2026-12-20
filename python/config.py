@@ -45,6 +45,8 @@ class Settings(BaseSettings):
 
     # ─── Notifiers ───────────────────────────────────────────────────────
     discord_webhook_url:    Optional[str] = None
+    # Optional: tema=https://...,daily=https://... (bucket or exact strategy id)
+    discord_webhook_routes: str = ""
     discord_username:       str = "QMIE"
     discord_avatar_url:     str = ""
     discord_enabled:        bool = True
@@ -212,6 +214,12 @@ class Settings(BaseSettings):
     @property
     def webhook_allowlist(self) -> list[str]:
         return [ip.strip() for ip in self.webhook_allow_ips.split(",") if ip.strip()]
+
+    @property
+    def discord_webhook_routes_map(self) -> dict[str, str]:
+        from notifiers.discord_routing import parse_discord_webhook_routes
+
+        return parse_discord_webhook_routes(self.discord_webhook_routes)
 
     @property
     def symbols_static(self) -> list[str]:

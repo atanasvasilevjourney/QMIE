@@ -67,6 +67,7 @@ from config import Settings, get_settings
 from db import Database
 from models import Grade, JournalClose, JournalCreate, TVSignal
 from notifiers import DiscordNotifier, Notifier, TelegramNotifier
+from notifiers.discord_routing import RoutedDiscordNotifier
 from scanner.allocator import AllocConfig
 from scanner.dispatcher import SignalDispatcher
 from scanner.exchange_clients import get_client
@@ -150,12 +151,27 @@ async def lifespan(app: FastAPI):
     # Notifiers
     notifiers: list[Notifier] = []
     if s.discord_enabled and s.discord_webhook_url:
-        notifiers.append(DiscordNotifier(
-            webhook_url=s.discord_webhook_url,
-            username=s.discord_username,
-            avatar_url=s.discord_avatar_url or "",
-        ))
-        logger.info("Discord notifier armed")
+        d_kw: dict = {
+            "username": s.discord_username,
+            "avatar_url": s.discord_avatar_url or "",
+        }
+        route_map = s.discord_webhook_routes_map
+        if route_map:
+            notifiers.append(RoutedDiscordNotifier(
+                default_webhook=s.discord_webhook_url,
+                routes=route_map,
+                **d_kw,
+            ))
+            logger.info(
+                "Discord notifier armed (routed keys=%s)",
+                sorted(route_map.keys()),
+            )
+        else:
+            notifiers.append(DiscordNotifier(
+                webhook_url=s.discord_webhook_url,
+                **d_kw,
+            ))
+            logger.info("Discord notifier armed")
     if s.telegram_enabled and s.telegram_bot_token and s.telegram_chat_id:
         notifiers.append(TelegramNotifier(
             bot_token=s.telegram_bot_token,
