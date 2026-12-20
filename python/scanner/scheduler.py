@@ -125,6 +125,10 @@ class ScannerScheduler:
         iskrel_liq_channel_compression: bool = True,
         iskrel_liq_channel_max_width_atr: float = 2.5,
         iskrel_liq_channel_structure_lookback: int = 96,
+        iskrel_liq_mtf_ema_enabled: bool = True,
+        iskrel_liq_mtf_ema_len: int = 200,
+        iskrel_liq_mtf_ema_apply_timeframes: list[str] | None = None,
+        iskrel_liq_mtf_ema_check_tfs: list[str] | None = None,
         rule_engine_enabled: bool = False,
         rule_engine_notify: bool = False,
         rule_engine_cfg: object | None = None,
@@ -221,6 +225,14 @@ class ScannerScheduler:
         self.iskrel_liq_channel_compression = iskrel_liq_channel_compression
         self.iskrel_liq_channel_max_width_atr = iskrel_liq_channel_max_width_atr
         self.iskrel_liq_channel_structure_lookback = iskrel_liq_channel_structure_lookback
+        self.iskrel_liq_mtf_ema_enabled = iskrel_liq_mtf_ema_enabled
+        self.iskrel_liq_mtf_ema_len = max(20, int(iskrel_liq_mtf_ema_len))
+        self.iskrel_liq_mtf_ema_apply_timeframes = [
+            t.lower() for t in (iskrel_liq_mtf_ema_apply_timeframes or ["15m"])
+        ]
+        self.iskrel_liq_mtf_ema_check_tfs = [
+            t.lower() for t in (iskrel_liq_mtf_ema_check_tfs or ["15m", "1h", "4h"])
+        ]
         self._last_iskrel_liq_seen: dict[str, int] = {}
         self.last_iskrel_liq: list[dict] = []
 
@@ -864,16 +876,28 @@ class ScannerScheduler:
             alerts,
         )
 
+    def _iskrel_liq_mtf_ema_applies(self, tf: str) -> bool:
+        return (
+            self.iskrel_liq_mtf_ema_enabled
+            and tf.lower() in self.iskrel_liq_mtf_ema_apply_timeframes
+            and bool(self.iskrel_liq_mtf_ema_check_tfs)
+        )
+
     async def _iskrel_liq_pass(self, tf: str) -> None:
         from iskrel_liq.alert import setup_to_tvsignal
         from iskrel_liq.channel_breakout import scan_channel_liq_setup
+        from iskrel_liq.mtf_ema import mtf_ema200_aligned, mtf_ema_label
         from iskrel_liq.scan import LiqSetup, scan_liq_setup
 
         symbols = await self.universe.get()
         if not symbols:
             return
         htf = self.htf_map.get(tf)
-        limit = self.iskrel_liq_kline_limit
+        limit = max(self.iskrel_liq_kline_limit, self.iskrel_liq_mtf_ema_len + 80)
+        mtf_gate = self._iskrel_liq_mtf_ema_applies(tf)
+        mtf_label = mtf_ema_label(
+            self.iskrel_liq_mtf_ema_check_tfs, self.iskrel_liq_mtf_ema_len
+        )
         rows: list[dict] = []
         alerts = 0
 
@@ -897,6 +921,29 @@ class ScannerScheduler:
                             daily_df = await self.client.fetch_klines(sym, "1d", limit=250)
                         except Exception:
                             daily_df = None
+                    mtf_frames: dict[str, object] = {tf.lower(): df}
+                    if mtf_gate:
+
+                        async def _mtf_frame(mtf: str):
+                            mtf = mtf.lower()
+                            if mtf in mtf_frames:
+                                return mtf_frames[mtf]
+                            if mtf == tf.lower():
+                                mtf_frames[mtf] = df
+                                return df
+                            if htf and mtf == htf.lower() and htf_df is not None:
+                                mtf_frames[mtf] = htf_df
+                                return htf_df
+                            if mtf == "1d" and daily_df is not None:
+                                mtf_frames[mtf] = daily_df
+                                return daily_df
+                            extra = await self.client.fetch_klines(sym, mtf, limit=limit)
+                            mtf_frames[mtf] = extra
+                            return extra
+
+                        for mtf in self.iskrel_liq_mtf_ema_check_tfs:
+                            await _mtf_frame(mtf)
+
                     out: list[LiqSetup] = []
                     sweep = scan_liq_setup(
                         df,
@@ -931,6 +978,20 @@ class ScannerScheduler:
                         )
                         if ch is not None:
                             out.append(ch)
+                    if mtf_gate and out:
+                        kept: list[LiqSetup] = []
+                        for setup in out:
+                            if mtf_ema200_aligned(
+                                setup.side,
+                                mtf_frames,  # type: ignore[arg-type]
+                                self.iskrel_liq_mtf_ema_check_tfs,
+                                ema_len=self.iskrel_liq_mtf_ema_len,
+                            ):
+                                tag = f" · {mtf_label}"
+                                if tag not in setup.reason:
+                                    setup.reason = setup.reason.rstrip() + tag
+                                kept.append(setup)
+                        out = kept
                     return out
                 except Exception as exc:
                     logger.warning("iskrel_liq %s %s: %s", sym, tf, exc)
