@@ -201,6 +201,11 @@ class Settings(BaseSettings):
     iskrel_liq_channel_compression: bool = True
     iskrel_liq_channel_max_width_atr: float = 2.5
     iskrel_liq_channel_structure_lookback: int = 96
+    # 15m quality: require close vs EMA200 on chart + HTF bars (signal-only).
+    iskrel_liq_mtf_ema_enabled: bool = True
+    iskrel_liq_mtf_ema_len: int = 200
+    iskrel_liq_mtf_ema_apply_timeframes: str = "15m"
+    iskrel_liq_mtf_ema_check_tfs: str = "15m,1h,4h"
 
     # ─── LeveriScan-style 30m tape (leaderboard + CryptoGainers watch) ───
     levier_scan_enabled: bool = False
@@ -247,6 +252,22 @@ class Settings(BaseSettings):
     @property
     def iskrel_liq_timeframes_list(self) -> list[str]:
         return [t.strip().lower() for t in self.iskrel_liq_timeframes.split(",") if t.strip()]
+
+    @property
+    def iskrel_liq_mtf_ema_apply_timeframes_list(self) -> list[str]:
+        return [
+            t.strip().lower()
+            for t in self.iskrel_liq_mtf_ema_apply_timeframes.split(",")
+            if t.strip()
+        ]
+
+    @property
+    def iskrel_liq_mtf_ema_check_tfs_list(self) -> list[str]:
+        return [
+            t.strip().lower()
+            for t in self.iskrel_liq_mtf_ema_check_tfs.split(",")
+            if t.strip()
+        ]
 
     @property
     def htf_map(self) -> dict[str, str]:

@@ -51,6 +51,15 @@ When **`ISKREL_LIQ_CHANNEL_ENABLED=true`** (default), the same Iskrel pass also 
 
 Discord tag: **`Iskrel-LiqCh-{tf}`** (e.g. 15m LTCUSDT). Works on any symbol in the scanner universe including **LTCUSDT**.
 
+## 15m quality: MTF EMA200 filter
+
+On timeframes listed in **`ISKREL_LIQ_MTF_EMA_APPLY_TIMEFRAMES`** (default **`15m`** only), both sweep and channel setups are dropped unless **every** TF in **`ISKREL_LIQ_MTF_EMA_CHECK_TFS`** (default **`15m,1h,4h`**) has the **last closed bar**:
+
+- **Long**: `close > EMA200`
+- **Short**: `close < EMA200`
+
+Uses Pine-compatible `scanner.indicators.ema`. Higher TFs (e.g. add **`1d`**) tighten the book further. **`1h` / `4h` / `1d` Iskrel passes are unchanged** unless you add them to `APPLY_TIMEFRAMES`.
+
 ## TradingView
 
 Add `pine/iskrel_liquidity.pine` to your chart (same defaults as server). Boxes ≈ equal pools; triangles = sweep signals. Server uses causal pivot confirmation; TV may label one bar earlier on the last bar — use **closed bar** for decisions.
