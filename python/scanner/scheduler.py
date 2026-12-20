@@ -109,6 +109,17 @@ class ScannerScheduler:
         iskrel_sd_min_grade: str = "A",
         iskrel_sd_kline_limit: int = 350,
         iskrel_sd_tp_rr: float = 2.0,
+        iskrel_liq_enabled: bool = False,
+        iskrel_liq_notify: bool = True,
+        iskrel_liq_timeframes: list[str] | None = None,
+        iskrel_liq_require_tema: bool = False,
+        iskrel_liq_min_grade: str = "A",
+        iskrel_liq_kline_limit: int = 350,
+        iskrel_liq_eq_tol_atr: float = 0.25,
+        iskrel_liq_min_touches: int = 2,
+        iskrel_liq_penetration_atr: float = 0.12,
+        iskrel_liq_impulse_range_atr: float = 0.85,
+        iskrel_liq_min_wick_pct: float = 0.30,
         rule_engine_enabled: bool = False,
         rule_engine_notify: bool = False,
         rule_engine_cfg: object | None = None,
@@ -189,6 +200,20 @@ class ScannerScheduler:
         self._last_iskrel_sd_seen: dict[str, int] = {}
         self.last_iskrel_sd: list[dict] = []
 
+        self.iskrel_liq_enabled = iskrel_liq_enabled
+        self.iskrel_liq_notify = iskrel_liq_notify
+        self.iskrel_liq_timeframes = [t.lower() for t in (iskrel_liq_timeframes or ["15m", "1h", "4h"])]
+        self.iskrel_liq_require_tema = iskrel_liq_require_tema
+        self.iskrel_liq_min_grade = iskrel_liq_min_grade
+        self.iskrel_liq_kline_limit = max(120, iskrel_liq_kline_limit)
+        self.iskrel_liq_eq_tol_atr = iskrel_liq_eq_tol_atr
+        self.iskrel_liq_min_touches = iskrel_liq_min_touches
+        self.iskrel_liq_penetration_atr = iskrel_liq_penetration_atr
+        self.iskrel_liq_impulse_range_atr = iskrel_liq_impulse_range_atr
+        self.iskrel_liq_min_wick_pct = iskrel_liq_min_wick_pct
+        self._last_iskrel_liq_seen: dict[str, int] = {}
+        self.last_iskrel_liq: list[dict] = []
+
         self.rule_engine_enabled = rule_engine_enabled and rule_engine_cfg is not None
         self.rule_engine_notify = rule_engine_notify
         self.rule_engine_cfg = rule_engine_cfg
@@ -217,6 +242,9 @@ class ScannerScheduler:
             "iskrel_sd_passes": 0,
             "iskrel_sd_alerts": 0,
             "last_iskrel_sd_at": None,
+            "iskrel_liq_passes": 0,
+            "iskrel_liq_alerts": 0,
+            "last_iskrel_liq_at": None,
             "rule_engine_passes": 0,
             "rule_engine_fires": 0,
             "last_rule_engine_at": None,
@@ -243,6 +271,9 @@ class ScannerScheduler:
         if self.iskrel_sd_enabled:
             for tf in self.iskrel_sd_timeframes:
                 self._last_iskrel_sd_seen[tf] = _last_close_ts(now, _tf_seconds(tf))
+        if self.iskrel_liq_enabled:
+            for tf in self.iskrel_liq_timeframes:
+                self._last_iskrel_liq_seen[tf] = _last_close_ts(now, _tf_seconds(tf))
         if self.rule_engine_enabled and self.rule_engine_cfg is not None:
             for tf in getattr(self.rule_engine_cfg, "scan").timeframes:
                 self._last_rule_seen[str(tf).lower()] = _last_close_ts(
@@ -358,6 +389,19 @@ class ScannerScheduler:
                         self._last_iskrel_sd_seen[tf] = cur
                     except Exception:
                         logger.exception("Iskrel S/D pass failed tf=%s", tf)
+                        self.stats["errors"] += 1
+
+        if self.iskrel_liq_enabled:
+            for tf in self.iskrel_liq_timeframes:
+                tf_sec = _tf_seconds(tf)
+                cur = _last_close_ts(now, tf_sec)
+                last = self._last_iskrel_liq_seen.get(tf, 0)
+                if (cur > last) and (now - cur >= 5):
+                    try:
+                        await self._iskrel_liq_pass(tf)
+                        self._last_iskrel_liq_seen[tf] = cur
+                    except Exception:
+                        logger.exception("Iskrel liq pass failed tf=%s", tf)
                         self.stats["errors"] += 1
 
         if self.rule_engine_enabled and self.rule_engine_cfg is not None:
@@ -804,6 +848,100 @@ class ScannerScheduler:
         self.stats["last_iskrel_sd_at"] = int(time.time())
         logger.info(
             "Iskrel S/D pass tf=%s: symbols=%d setups=%d alerts=%d",
+            tf,
+            len(symbols),
+            len(rows),
+            alerts,
+        )
+
+    async def _iskrel_liq_pass(self, tf: str) -> None:
+        from iskrel_liq.alert import setup_to_tvsignal
+        from iskrel_liq.scan import scan_liq_setup
+
+        symbols = await self.universe.get()
+        if not symbols:
+            return
+        htf = self.htf_map.get(tf)
+        limit = self.iskrel_liq_kline_limit
+        rows: list[dict] = []
+        alerts = 0
+
+        async def one(sym: str):
+            async with self.sem:
+                try:
+                    df = await self.client.fetch_klines(sym, tf, limit=limit)
+                    if df is None or len(df) < 120:
+                        return None
+                    htf_df = None
+                    daily_df = None
+                    if htf:
+                        try:
+                            htf_df = await self.client.fetch_klines(sym, htf, limit=limit)
+                        except Exception:
+                            htf_df = None
+                    if htf == "1d":
+                        daily_df = htf_df
+                    elif htf:
+                        try:
+                            daily_df = await self.client.fetch_klines(sym, "1d", limit=250)
+                        except Exception:
+                            daily_df = None
+                    return scan_liq_setup(
+                        df,
+                        symbol=sym,
+                        timeframe=tf,
+                        htf_df=htf_df,
+                        daily_df=daily_df,
+                        require_tema=self.iskrel_liq_require_tema,
+                        min_tema_grade=self.iskrel_liq_min_grade,
+                        min_adx=self.sig_min_adx if self.iskrel_liq_require_tema else 0.0,
+                        eq_tol_atr=self.iskrel_liq_eq_tol_atr,
+                        min_touches=self.iskrel_liq_min_touches,
+                        penetration_atr=self.iskrel_liq_penetration_atr,
+                        impulse_range_atr=self.iskrel_liq_impulse_range_atr,
+                        min_wick_pct=self.iskrel_liq_min_wick_pct,
+                    )
+                except Exception as exc:
+                    logger.warning("iskrel_liq %s %s: %s", sym, tf, exc)
+                    return None
+
+        gathered = await asyncio.gather(*(one(s) for s in symbols))
+        for setup in gathered:
+            if setup is None:
+                continue
+            rows.append(
+                {
+                    "symbol": setup.symbol,
+                    "timeframe": setup.timeframe,
+                    "side": setup.side,
+                    "pool_kind": setup.pool_kind,
+                    "pool_level": setup.pool_level,
+                    "pool_touches": setup.pool_touches,
+                    "price": setup.signal_price,
+                    "stop_loss": setup.stop_loss,
+                    "take_profit": setup.take_profit,
+                    "sweep_low": setup.sweep_low,
+                    "sweep_high": setup.sweep_high,
+                    "tema_grade": setup.tema_grade,
+                    "bar_time": setup.bar_ts.isoformat(),
+                    "reason": setup.reason,
+                }
+            )
+            if self.iskrel_liq_notify:
+                sig = setup_to_tvsignal(setup)
+                try:
+                    if await self.dispatcher.dispatch_inbound(sig):
+                        alerts += 1
+                        self.stats["alerts_dispatched"] += 1
+                        self.stats["iskrel_liq_alerts"] += 1
+                except Exception:
+                    logger.exception("iskrel_liq dispatch failed %s", setup.symbol)
+
+        self.last_iskrel_liq = sorted(rows, key=lambda r: (r["timeframe"], r["symbol"]))
+        self.stats["iskrel_liq_passes"] += 1
+        self.stats["last_iskrel_liq_at"] = int(time.time())
+        logger.info(
+            "Iskrel liq pass tf=%s: symbols=%d setups=%d alerts=%d",
             tf,
             len(symbols),
             len(rows),
