@@ -178,6 +178,19 @@ class Settings(BaseSettings):
     iskrel_sd_kline_limit: int = 350
     iskrel_sd_tp_rr: float = 2.0
 
+    # ─── Iskrel liquidity sweeps (equal highs/lows, wick targets) ─────────
+    iskrel_liq_enabled: bool = True
+    iskrel_liq_notify: bool = True
+    iskrel_liq_timeframes: str = "15m,1h,4h,1d"
+    iskrel_liq_require_tema: bool = False
+    iskrel_liq_min_grade: str = "A"
+    iskrel_liq_kline_limit: int = 350
+    iskrel_liq_eq_tol_atr: float = 0.25
+    iskrel_liq_min_touches: int = 2
+    iskrel_liq_penetration_atr: float = 0.12
+    iskrel_liq_impulse_range_atr: float = 0.85
+    iskrel_liq_min_wick_pct: float = 0.30
+
     # ─── LeveriScan-style 30m tape (leaderboard + CryptoGainers watch) ───
     levier_scan_enabled: bool = False
     levier_notify: bool = True
@@ -219,6 +232,10 @@ class Settings(BaseSettings):
     @property
     def iskrel_sd_timeframes_list(self) -> list[str]:
         return [t.strip().lower() for t in self.iskrel_sd_timeframes.split(",") if t.strip()]
+
+    @property
+    def iskrel_liq_timeframes_list(self) -> list[str]:
+        return [t.strip().lower() for t in self.iskrel_liq_timeframes.split(",") if t.strip()]
 
     @property
     def htf_map(self) -> dict[str, str]:

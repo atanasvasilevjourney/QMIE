@@ -70,3 +70,11 @@ services:
         value: "true"
       - key: ISKREL_SD_MIN_GRADE
         value: "A"
+      - key: ISKREL_LIQ_ENABLED
+        value: "true"
+      - key: ISKREL_LIQ_NOTIFY
+        value: "true"
+      - key: ISKREL_LIQ_TIMEFRAMES
+        value: 15m,1h,4h,1d
+      - key: ISKREL_LIQ_REQUIRE_TEMA
+        value: "false"
