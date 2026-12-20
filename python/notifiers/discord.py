@@ -78,13 +78,29 @@ def _fmt_price(price: Optional[float], asset_class: AssetClass) -> str:
 class DiscordNotifier(Notifier):
     name = "discord"
 
-    def __init__(self, *, webhook_url: str, username: str = "QMIE",
-                 avatar_url: str = "", timeout: float = 5.0):
+    def __init__(
+        self,
+        *,
+        webhook_url: str,
+        username: str = "QMIE",
+        avatar_url: str = "",
+        timeout: float = 5.0,
+        notifier_name: str | None = None,
+        accepts_signal=None,
+    ):
         self.webhook_url = webhook_url
         self.username = username
         self.avatar_url = avatar_url
         self.timeout = timeout
         self._session: aiohttp.ClientSession | None = None
+        if notifier_name:
+            self.name = notifier_name
+        self._accepts_signal = accepts_signal
+
+    def accepts_signal(self, sig: TVSignal) -> bool:
+        if self._accepts_signal is None:
+            return True
+        return bool(self._accepts_signal(sig))
 
     async def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:

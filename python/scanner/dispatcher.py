@@ -219,10 +219,7 @@ class SignalDispatcher:
         # Fan out (fire-and-forget). Wrap in a re-built TVSignal w/ extra fields.
         notify_sig = TVSignal.model_validate(sig_dict)
 
-        await asyncio.gather(
-            *(n.send_signal(notify_sig, None) for n in self.notifiers if n.enabled),
-            return_exceptions=True,
-        )
+        await self._fan_out(notify_sig)
         if self.max_per_day > 0:
             self._day_counts[key] += 1
         logger.info(
@@ -252,16 +249,29 @@ class SignalDispatcher:
         sig_dict = sig.model_dump()
         sig_dict["chart_url"] = chart_url
         notify_sig = TVSignal.model_validate(sig_dict)
-        await asyncio.gather(
-            *(n.send_signal(notify_sig, None) for n in self.notifiers if n.enabled),
-            return_exceptions=True,
-        )
+        await self._fan_out(notify_sig)
         logger.info(
             "INBOUND %s %s %s %s reason=%s",
             sig.symbol, tf, sig.side.value if sig.side else "-",
             sig.strategy, sig.reason,
         )
         return True
+
+    async def _fan_out(self, sig: TVSignal) -> None:
+        targets = []
+        for n in self.notifiers:
+            if not n.enabled:
+                continue
+            accepts = getattr(n, "accepts_signal", None)
+            if accepts is not None and not accepts(sig):
+                continue
+            targets.append(n)
+        if not targets:
+            return
+        await asyncio.gather(
+            *(n.send_signal(sig, None) for n in targets),
+            return_exceptions=True,
+        )
 
     async def _maybe_paper(self, sig: TVSignal, signal_id: int) -> None:
         paper = self.paper

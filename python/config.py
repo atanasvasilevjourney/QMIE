@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     discord_username:       str = "QMIE"
     discord_avatar_url:     str = ""
     discord_enabled:        bool = True
+    discord_sd_webhook_url: Optional[str] = None
+    discord_sd_username:    str = "Iskrel-SD"
+    discord_sd_enabled:     bool = True
 
     telegram_bot_token:     Optional[str] = None
     telegram_chat_id:       Optional[str] = None
@@ -175,14 +178,22 @@ class Settings(BaseSettings):
     channel_modes: str = "breakout,mean_reversion"
     channel_kline_limit: int = 300
 
-    # ─── Iskrel supply/demand + FTMO swing alerts (4h default; not TEMA score) ─
+    # ─── Iskrel supply/demand (multi-TF; exhaustion lane default; not TEMA scanner) ─
     iskrel_sd_enabled: bool = True
     iskrel_sd_notify: bool = True
-    iskrel_sd_timeframes: str = "4h"
-    iskrel_sd_require_tema: bool = True
+    iskrel_sd_timeframes: str = "15m,1h,4h,1d"
+    iskrel_sd_lane: str = "exhaustion"  # exhaustion | ftmo
+    iskrel_sd_require_exhaustion: bool = True
+    iskrel_sd_require_tema: bool = False
     iskrel_sd_min_grade: str = "A"
     iskrel_sd_kline_limit: int = 350
     iskrel_sd_tp_rr: float = 2.0
+    iskrel_sd_exhaustion_trend_bars: int = 12
+    iskrel_sd_exhaustion_min_trend_pct: float = 0.003
+    iskrel_sd_exhaustion_rsi_ob: float = 65.0
+    iskrel_sd_exhaustion_rsi_os: float = 35.0
+    iskrel_sd_exhaustion_adx_min: float = 18.0
+    iskrel_sd_exhaustion_adx_peak_bars: int = 8
 
     # ─── Iskrel liquidity sweeps (equal highs/lows, wick targets) ─────────
     iskrel_liq_enabled: bool = True
@@ -248,6 +259,19 @@ class Settings(BaseSettings):
     @property
     def iskrel_sd_timeframes_list(self) -> list[str]:
         return [t.strip().lower() for t in self.iskrel_sd_timeframes.split(",") if t.strip()]
+
+    @property
+    def iskrel_sd_exhaustion_config(self):
+        from iskrel_sd.exhaustion import ExhaustionConfig
+
+        return ExhaustionConfig(
+            trend_bars=self.iskrel_sd_exhaustion_trend_bars,
+            min_trend_pct=self.iskrel_sd_exhaustion_min_trend_pct,
+            rsi_ob=self.iskrel_sd_exhaustion_rsi_ob,
+            rsi_os=self.iskrel_sd_exhaustion_rsi_os,
+            adx_min=self.iskrel_sd_exhaustion_adx_min,
+            adx_peak_bars=self.iskrel_sd_exhaustion_adx_peak_bars,
+        )
 
     @property
     def iskrel_liq_timeframes_list(self) -> list[str]:

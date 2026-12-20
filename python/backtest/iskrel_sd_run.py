@@ -11,6 +11,7 @@ from backtest.data_loader import load_klines, resample_ohlcv
 from backtest.run import _HTF_MAP, _DEFAULT_SYMBOLS
 from backtest.runner import run_backtest, results_to_dataframe
 from iskrel_sd.backtest import run_sd_backtest, summarize_rows
+from iskrel_sd.exhaustion import ExhaustionConfig
 
 
 def _kpis(rows, split: pd.Timestamp | None, label: str) -> None:
@@ -53,8 +54,12 @@ def main(argv=None) -> None:
     p.add_argument("--start", default="2024-01-01")
     p.add_argument("--end", default=str(date.today() - timedelta(days=1)))
     p.add_argument("--split", default="2025-01-01")
-    p.add_argument("--require-tema", action="store_true", default=True)
-    p.add_argument("--no-tema", action="store_true", help="S/D taps only")
+    p.add_argument("--require-tema", action="store_true", default=False)
+    p.add_argument("--tema", action="store_true", help="Require TEMA A/A+ confluence")
+    p.add_argument("--no-tema", action="store_true", help="Alias: zones / exhaustion only")
+    p.add_argument("--lane", default="exhaustion", choices=("exhaustion", "ftmo"))
+    p.add_argument("--require-exhaustion", action="store_true", default=True)
+    p.add_argument("--no-exhaustion", action="store_true", help="Zone taps without RSI/ADX gate")
     p.add_argument("--min-adx", type=float, default=20.0)
     p.add_argument("--tp-rr", type=float, default=2.0)
     p.add_argument("--compare-tema", action="store_true", default=False)
@@ -64,13 +69,16 @@ def main(argv=None) -> None:
     start = date.fromisoformat(args.start)
     end = date.fromisoformat(args.end)
     split = pd.Timestamp(date.fromisoformat(args.split), tz="UTC")
-    require_tema = args.require_tema and not args.no_tema
+    require_tema = (args.require_tema or args.tema) and not args.no_tema
+    require_exhaustion = args.require_exhaustion and not args.no_exhaustion
+    ex_cfg = ExhaustionConfig()
     htf = _HTF_MAP.get(args.tf, "1D")
 
     all_sd = []
     print(
         f"Iskrel S/D backtest | tf={args.tf} | {start}→{end} | split {args.split} | "
-        f"require_tema={require_tema} min_adx={args.min_adx} tp_rr={args.tp_rr}"
+        f"lane={args.lane} exhaustion={require_exhaustion} require_tema={require_tema} "
+        f"min_adx={args.min_adx} tp_rr={args.tp_rr}"
     )
 
     for sym in args.symbols:
@@ -90,6 +98,9 @@ def main(argv=None) -> None:
             require_tema=require_tema,
             min_adx=args.min_adx,
             tp_rr=args.tp_rr,
+            lane=args.lane,
+            require_exhaustion=require_exhaustion,
+            exhaustion_cfg=ex_cfg,
         )
         all_sd.extend(rows)
         print(f"    S/D setups: {len(rows)} closed={sum(1 for r in rows if r.outcome in ('WIN','LOSS'))}")

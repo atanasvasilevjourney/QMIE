@@ -105,10 +105,13 @@ class ScannerScheduler:
         iskrel_sd_enabled: bool = False,
         iskrel_sd_notify: bool = True,
         iskrel_sd_timeframes: list[str] | None = None,
-        iskrel_sd_require_tema: bool = True,
+        iskrel_sd_lane: str = "exhaustion",
+        iskrel_sd_require_exhaustion: bool = True,
+        iskrel_sd_require_tema: bool = False,
         iskrel_sd_min_grade: str = "A",
         iskrel_sd_kline_limit: int = 350,
         iskrel_sd_tp_rr: float = 2.0,
+        iskrel_sd_exhaustion_cfg: object | None = None,
         iskrel_liq_enabled: bool = False,
         iskrel_liq_notify: bool = True,
         iskrel_liq_timeframes: list[str] | None = None,
@@ -205,10 +208,13 @@ class ScannerScheduler:
         self.iskrel_sd_enabled = iskrel_sd_enabled
         self.iskrel_sd_notify = iskrel_sd_notify
         self.iskrel_sd_timeframes = [t.lower() for t in (iskrel_sd_timeframes or ["4h"])]
+        self.iskrel_sd_lane = (iskrel_sd_lane or "exhaustion").lower()
+        self.iskrel_sd_require_exhaustion = iskrel_sd_require_exhaustion
         self.iskrel_sd_require_tema = iskrel_sd_require_tema
         self.iskrel_sd_min_grade = iskrel_sd_min_grade
         self.iskrel_sd_kline_limit = max(120, iskrel_sd_kline_limit)
         self.iskrel_sd_tp_rr = iskrel_sd_tp_rr
+        self.iskrel_sd_exhaustion_cfg = iskrel_sd_exhaustion_cfg
         self._last_iskrel_sd_seen: dict[str, int] = {}
         self.last_iskrel_sd: list[dict] = []
 
@@ -880,9 +886,12 @@ class ScannerScheduler:
                         timeframe=tf,
                         htf_df=htf_df,
                         daily_df=daily_df,
+                        lane=self.iskrel_sd_lane,
+                        require_exhaustion=self.iskrel_sd_require_exhaustion,
+                        exhaustion_cfg=self.iskrel_sd_exhaustion_cfg,
                         require_tema=self.iskrel_sd_require_tema,
                         min_tema_grade=self.iskrel_sd_min_grade,
-                        min_adx=self.sig_min_adx,
+                        min_adx=self.sig_min_adx if self.iskrel_sd_require_tema else 0.0,
                         tp_rr=self.iskrel_sd_tp_rr,
                     )
                     if setup is None:
@@ -913,6 +922,10 @@ class ScannerScheduler:
                     "stop_loss": setup.stop_loss,
                     "take_profit": setup.take_profit,
                     "tema_grade": setup.tema_grade,
+                    "lane": setup.lane,
+                    "rsi": setup.rsi_value,
+                    "adx": setup.adx_value,
+                    "exhaustion": setup.exhaustion_summary,
                     "bar_time": setup.bar_ts.isoformat(),
                     "reason": setup.reason,
                 }

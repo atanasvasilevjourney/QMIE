@@ -67,6 +67,7 @@ from config import Settings, get_settings
 from db import Database
 from models import Grade, JournalClose, JournalCreate, TVSignal
 from notifiers import DiscordNotifier, Notifier, TelegramNotifier
+from notifiers.routing import discord_main_accepts, discord_sd_accepts
 from scanner.allocator import AllocConfig
 from scanner.dispatcher import SignalDispatcher
 from scanner.exchange_clients import get_client
@@ -149,13 +150,28 @@ async def lifespan(app: FastAPI):
 
     # Notifiers
     notifiers: list[Notifier] = []
+    sd_webhook_armed = bool(
+        s.discord_sd_enabled and s.discord_sd_webhook_url
+    )
     if s.discord_enabled and s.discord_webhook_url:
         notifiers.append(DiscordNotifier(
             webhook_url=s.discord_webhook_url,
             username=s.discord_username,
             avatar_url=s.discord_avatar_url or "",
+            accepts_signal=(
+                lambda sig: discord_main_accepts(sig, sd_webhook_armed=sd_webhook_armed)
+            ),
         ))
         logger.info("Discord notifier armed")
+    if sd_webhook_armed:
+        notifiers.append(DiscordNotifier(
+            webhook_url=s.discord_sd_webhook_url or "",
+            username=s.discord_sd_username,
+            avatar_url=s.discord_avatar_url or "",
+            notifier_name="discord_sd",
+            accepts_signal=discord_sd_accepts,
+        ))
+        logger.info("Discord S/D webhook armed (Iskrel-SD lane only)")
     if s.telegram_enabled and s.telegram_bot_token and s.telegram_chat_id:
         notifiers.append(TelegramNotifier(
             bot_token=s.telegram_bot_token,
@@ -324,10 +340,13 @@ async def lifespan(app: FastAPI):
         iskrel_sd_enabled=s.iskrel_sd_enabled,
         iskrel_sd_notify=s.iskrel_sd_notify,
         iskrel_sd_timeframes=s.iskrel_sd_timeframes_list,
+        iskrel_sd_lane=s.iskrel_sd_lane,
+        iskrel_sd_require_exhaustion=s.iskrel_sd_require_exhaustion,
         iskrel_sd_require_tema=s.iskrel_sd_require_tema,
         iskrel_sd_min_grade=s.iskrel_sd_min_grade,
         iskrel_sd_kline_limit=s.iskrel_sd_kline_limit,
         iskrel_sd_tp_rr=s.iskrel_sd_tp_rr,
+        iskrel_sd_exhaustion_cfg=s.iskrel_sd_exhaustion_config,
         iskrel_liq_enabled=s.iskrel_liq_enabled,
         iskrel_liq_notify=s.iskrel_liq_notify,
         iskrel_liq_timeframes=s.iskrel_liq_timeframes_list,
@@ -872,6 +891,8 @@ async def iskrel_sd_setups() -> dict[str, Any]:
         "enabled": state.scheduler.iskrel_sd_enabled,
         "notify": state.scheduler.iskrel_sd_notify,
         "timeframes": state.scheduler.iskrel_sd_timeframes,
+        "lane": state.scheduler.iskrel_sd_lane,
+        "require_exhaustion": state.scheduler.iskrel_sd_require_exhaustion,
         "require_tema": state.scheduler.iskrel_sd_require_tema,
         "min_grade": state.scheduler.iskrel_sd_min_grade,
         "stats": {
@@ -880,7 +901,7 @@ async def iskrel_sd_setups() -> dict[str, Any]:
             "last_iskrel_sd_at": state.scheduler.stats.get("last_iskrel_sd_at"),
         },
         "rows": state.scheduler.last_iskrel_sd or [],
-        "note": "FTMO swing: manual entry; ~2R TP; risk ≤1% equity on your prop book.",
+        "note": "S/D lanes per TF (Exhaust-* or FTMO-*): manual entry; ~2R TP; Discord #sd when DISCORD_SD_WEBHOOK_URL is set.",
     }
 
 
