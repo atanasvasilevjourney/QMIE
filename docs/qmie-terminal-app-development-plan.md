@@ -247,7 +247,7 @@ Full rule-engine usage: `docs/rule-engine.md`.
 |-------|-------------|
 | Unit | `pytest tests/test_rule_engine.py`, `test_ema5_pullback.py`, `test_flow_orderflow.py` |
 | Integration | Mocked exchange JSON for flow + rule scan |
-| E2E manual | Desk: Terminal feed + Flow orderflow + chart; `curl /health` |
+| E2E manual | Desk: Terminal feed + Flow orderflow + chart; `./scripts/terminal-smoke.sh` or `BASE_URL=https://qmie.onrender.com ./scripts/terminal-smoke.sh` |
 | Regression | `test_no_scan_before_bar_close_grace`, `test_notifier_failure_isolated` |
 | UI | `cd web && npm run lint && npm run build` |
 
