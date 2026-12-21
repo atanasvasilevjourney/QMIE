@@ -67,6 +67,33 @@ def outcome_from_r(r: Optional[float], has_exit: bool) -> str:
     return "WIN" if r > 0 else "LOSS"
 
 
+def infer_exit_reason(
+    side: Optional[str],
+    exit_px: float,
+    stop: Optional[float],
+    take_profit: Optional[float],
+    *,
+    tol_frac: float = 0.0005,
+) -> str:
+    """Label journal close vs signal SL/TP when price matches a level (paper-parity)."""
+    if stop is None and take_profit is None:
+        return "manual"
+    tol = max(abs(exit_px) * tol_frac, 1e-8)
+
+    def near(level: Optional[float]) -> bool:
+        return level is not None and abs(exit_px - float(level)) <= tol
+
+    sl_near = near(stop)
+    tp_near = near(take_profit)
+    if sl_near and tp_near:
+        return "stop_loss"
+    if tp_near:
+        return "take_profit"
+    if sl_near:
+        return "stop_loss"
+    return "manual"
+
+
 def outcome_from_close(
     *,
     r: Optional[float],
@@ -123,6 +150,14 @@ async def create_fill(db: Database, body: JournalCreate) -> dict[str, Any]:
         if has_exit else None
     )
     outcome = outcome_from_close(r=r, pnl=pnl, has_exit=has_exit)
+    exit_reason = None
+    if has_exit:
+        exit_reason = infer_exit_reason(
+            sig.get("side"),
+            float(body.exit_price),
+            sig.get("stop_loss"),
+            sig.get("take_profit"),
+        )
     return await db.insert_fill(
         signal_id=body.signal_id,
         fill_price=body.fill_price,
@@ -133,7 +168,7 @@ async def create_fill(db: Database, body: JournalCreate) -> dict[str, Any]:
         outcome=outcome,
         pnl=pnl,
         source="manual",
-        exit_reason="manual" if has_exit else None,
+        exit_reason=exit_reason,
     )
 
 
@@ -149,6 +184,12 @@ async def close_fill(db: Database, fill_id: int, body: JournalClose) -> dict[str
     r = realized_r(sig.get("side"), float(row["fill_price"]), body.exit_price, sig.get("stop_loss"))
     pnl = cash_pnl(sig.get("side"), float(row["fill_price"]), body.exit_price, float(row["size"]))
     notes = body.notes if body.notes is not None else row.get("notes")
+    exit_reason = infer_exit_reason(
+        sig.get("side"),
+        body.exit_price,
+        sig.get("stop_loss"),
+        sig.get("take_profit"),
+    )
     return await db.update_fill_exit(
         fill_id,
         exit_price=body.exit_price,
@@ -156,5 +197,5 @@ async def close_fill(db: Database, fill_id: int, body: JournalClose) -> dict[str
         outcome=outcome_from_close(r=r, pnl=pnl, has_exit=True),
         notes=notes,
         pnl=pnl,
-        exit_reason=row.get("exit_reason") or "manual",
+        exit_reason=exit_reason,
     )
