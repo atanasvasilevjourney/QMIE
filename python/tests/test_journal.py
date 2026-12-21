@@ -12,6 +12,7 @@ from journal import (
     close_fill,
     create_fill,
     drift_message,
+    infer_exit_reason,
     outcome_from_close,
     outcome_from_r,
     realized_r,
@@ -45,6 +46,21 @@ def test_outcome_from_r():
     assert outcome_from_r(1.5, True) == "WIN"
     assert outcome_from_r(-1.0, True) == "LOSS"
     assert outcome_from_r(0.0, True) == "LOSS"
+
+
+def test_infer_exit_reason_take_profit_short():
+    assert (
+        infer_exit_reason("SELL", 45180.0, 46695.0, 45182.0)
+        == "take_profit"
+    )
+
+
+def test_infer_exit_reason_stop_short():
+    assert infer_exit_reason("SELL", 46695.0, 46695.0, 45182.0) == "stop_loss"
+
+
+def test_infer_exit_reason_manual():
+    assert infer_exit_reason("BUY", 101.0, 95.0, 110.0) == "manual"
 
 
 def test_drift_message_below_min_fills():
