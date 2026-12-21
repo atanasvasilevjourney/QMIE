@@ -80,6 +80,16 @@ def test_atr_pct_from_atr_and_price():
     assert atr_pct_of({"atr": 2.0, "signal_price": 200.0}) == pytest.approx(1.0)
 
 
+def test_range_confluence_is_brief_only_not_a_vote():
+    radar = {"rows": [{"symbol": "BTCUSDT", "color": "GREEN"}]}
+    v = evaluate_native(_row(tp_adr=1.45, adr_pct=5.9), radar=radar)
+    assert v.verdict == "GO"
+    rc = next(i for i in v.items if i.id == "range_confluence")
+    assert rc.passed is True
+    assert rc.required is False
+    assert "stretched" in rc.detail.lower()
+
+
 def test_go_when_all_native_gates_pass():
     radar = {"rows": [{"symbol": "BTCUSDT", "color": "GREEN"}]}
     v = evaluate_native(_row(), radar=radar)

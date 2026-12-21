@@ -14,6 +14,7 @@ Endpoints:
   POST /scan/once             admin: force an immediate scan pass on a TF
   GET  /allocation            last ranked-allocation plan (suggested size, not orders)
   GET  /screens               combo review list (unique symbol, never orders)
+  GET  /scan/volatility       ATR% rank on signal timeframe (volatility tape)
   GET  /flow/screener         bar-close OI + bar-CVD context (desk Flow module)
   GET  /api/flow              derivatives flow snapshot (BTC/ETH/SOL, cached)
   GET  /flow/snapshot         alias of /api/flow
@@ -757,6 +758,62 @@ async def get_screens(view: str = "all") -> dict[str, Any]:
         channel_rows=channel_rows,
         view=v,
     )
+
+
+@app.get("/scan/volatility")
+async def get_scan_volatility(
+    timeframe: str = "4h",
+    limit: int = 30,
+) -> dict[str, Any]:
+    """Wilder ATR(14) as % of price on the scan timeframe — volatility tape.
+
+    Uses the same universe as the TEMA scanner. Not a new score. Never orders.
+    """
+    from dataclasses import asdict
+
+    from scanner.range_measures import scan_atr_volatility
+
+    if state.client is None or state.scheduler is None:
+        raise HTTPException(503, "scanner_not_ready")
+    tf = (timeframe or "4h").strip().lower()
+    if tf not in ("1h", "4h", "1d"):
+        raise HTTPException(400, "timeframe must be 1h, 4h, or 1d")
+    cap = max(1, min(int(limit), 50))
+    symbols = await state.scheduler.universe.get()
+    if not symbols and state.settings:
+        symbols = list(state.settings.symbols_static or [])
+    if not symbols:
+        return {
+            "places_orders": False,
+            "timeframe": tf,
+            "count": 0,
+            "rows": [],
+            "note": "empty_universe",
+        }
+
+    sem = state.scheduler.sem
+
+    async def fetch(sym: str):
+        async with sem:
+            try:
+                return sym, await state.client.fetch_klines(sym, tf, limit=300)
+            except Exception:
+                return sym, None
+
+    gathered = await asyncio.gather(*(fetch(s) for s in symbols))
+    panels: dict = {}
+    for sym, df in gathered:
+        if df is not None and len(df) >= 20:
+            panels[sym] = df
+    ranked = scan_atr_volatility(panels, timeframe=tf, top_n=cap)
+    return {
+        "places_orders": False,
+        "data_source": state.client.name,
+        "timeframe": tf,
+        "count": len(ranked),
+        "rows": [asdict(r) for r in ranked],
+        "note": "ATR% on signal TF; OOS band 0.4–4.0 matches frozen walk-forward gates.",
+    }
 
 
 @app.get("/flow/screener")

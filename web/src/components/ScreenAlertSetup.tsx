@@ -129,6 +129,26 @@ export function ScreenAlertSetup({
         />
       </div>
 
+      {(row.atr_pct != null || row.adr_pct != null || row.tp_adr != null) && (
+        <div className="alert-context-row">
+          {row.atr_pct != null && (
+            <span>
+              Signal TF vol <strong className="tabular text-ink">{row.atr_pct.toFixed(2)}%</strong> ATR
+            </span>
+          )}
+          {row.adr_pct != null && (
+            <span>
+              Daily range <strong className="tabular text-ink">{row.adr_pct.toFixed(2)}%</strong> ADR
+            </span>
+          )}
+          {row.tp_adr != null && (
+            <span className="text-lime">
+              Target <strong className="tabular">{row.tp_adr.toFixed(2)}×</strong> ADR
+            </span>
+          )}
+        </div>
+      )}
+
       {(lastClose != null || driftPct != null) && entry != null && (
         <div className="alert-context-row">
           <span>

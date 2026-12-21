@@ -102,6 +102,11 @@ class TVSignal(BaseModel):
     alloc_cluster: Optional[str] = None         # BTC / ETH / SOL / OTHER
     alloc_regime:  Optional[str] = None         # LIVE / CASH / PAXG
     norm_score:    Optional[float] = None       # ARS lookback ROC %
+    adr_value:     Optional[float] = None       # daily ADR(14) absolute
+    adr_pct:       Optional[float] = None       # ADR / daily close × 100
+    sl_adr:        Optional[float] = None       # risk distance / ADR
+    tp_adr:        Optional[float] = None       # target distance / ADR
+    atr_pct:       Optional[float] = None       # signal-TF ATR / price × 100
 
     @field_validator("price", "signal_price", "stop_loss", "take_profit", mode="before")
     @classmethod

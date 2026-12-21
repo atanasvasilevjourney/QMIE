@@ -135,6 +135,15 @@ def test_template_missing_sl_does_not_print_none():
     assert "stop_loss" in take
 
 
+def test_template_includes_range_confluence_brief():
+    row = _row(stop_loss=49000.0, take_profit=52000.0, tp_adr=0.92, adr_pct=5.5)
+    flat = flatten_signal(row)
+    levels = scanner_levels(flat)
+    _status, _zone, take, _counter = template_take(flat, "GO", levels)
+    assert "TP 0.92× ADR" in take
+    assert "no W_* vote" in take or "brief confluence" in take.lower() or "within" in take.lower()
+
+
 def test_template_skip_is_mixed():
     row = _row(grade="B", score=70.0)
     flat = flatten_signal(row)

@@ -99,6 +99,30 @@ def _s(v: Any) -> str:
     return str(v or "").strip()
 
 
+def range_confluence_brief(flat: dict[str, Any]) -> Optional[str]:
+    """Desk copy only — does not affect GO/WATCH/SKIP (not a score vote)."""
+    tp_adr = _f(flat.get("tp_adr"))
+    adr_pct = _f(flat.get("adr_pct"))
+    ap = atr_pct_of(flat)
+    parts: list[str] = []
+    if ap is not None:
+        parts.append(f"signal TF ATR% {ap:.2f}")
+    if adr_pct is not None:
+        parts.append(f"daily ADR% {adr_pct:.2f}")
+    if tp_adr is None:
+        if not parts:
+            return None
+        return "; ".join(parts) + " — TP×ADR n/a on this row (brief confluence only)"
+    if tp_adr <= 1.0:
+        tag = "within ~1× daily range"
+    elif tp_adr <= 1.25:
+        tag = "moderate vs ADR"
+    else:
+        tag = "stretched vs daily ADR"
+    parts.append(f"TP {tp_adr:.2f}× ADR — {tag}")
+    return "; ".join(parts) + " (info — no W_* vote)"
+
+
 def atr_pct_of(flat: dict[str, Any]) -> Optional[float]:
     direct = _f(flat.get("atr_pct"))
     if direct is not None:
@@ -289,6 +313,15 @@ def evaluate_native(
             not crowded,
             False,
             f"funding {fr:.5f} (crowded if BUY>+0.001 or SELL<-0.001)",
+        ))
+
+    brief = range_confluence_brief(flat)
+    if brief:
+        items.append(CheckItem(
+            "range_confluence",
+            True,
+            False,
+            brief,
         ))
 
     required_fail = [i for i in items if i.required and not i.passed]

@@ -43,6 +43,9 @@ class BacktestResult:
     trail_outcome: Optional[str] = None       # WIN / LOSS / OPEN under ATR trail
     trail_bars: Optional[int] = None
     trail_realized_r: Optional[float] = None  # (exit - entry) / risk, signed
+    adr_pct: Optional[float] = None
+    sl_adr: Optional[float] = None
+    tp_adr: Optional[float] = None
 
 
 def _evaluate_outcome(
@@ -188,7 +191,7 @@ def run_backtest(
             symbol=symbol,
             timeframe=tf,
             htf_df=slice_htf if slice_htf is not None and len(slice_htf) >= 10 else None,
-            daily_df=slice_daily if len(slice_daily) >= 200 else None,
+            daily_df=slice_daily if len(slice_daily) >= 14 else None,
             weights=weights or Weights(),
             tma_fast=tma_fast,
             tma_mid=tma_mid,
@@ -232,6 +235,9 @@ def run_backtest(
             stop_loss=sig.stop_loss,
             take_profit=sig.take_profit,
             atr_pct=sig.atr_pct,
+            adr_pct=sig.adr_pct,
+            sl_adr=sig.sl_adr,
+            tp_adr=sig.tp_adr,
             adx_value=sig.adx_value,
             rr_ratio=rr_ratio,
             outcome=outcome,
@@ -252,7 +258,8 @@ def results_to_dataframe(results: list[BacktestResult]) -> pd.DataFrame:
     if not results:
         return pd.DataFrame(columns=[
             "symbol", "timeframe", "timestamp", "side", "grade", "score",
-            "daily_trend", "entry", "stop_loss", "take_profit", "atr_pct", "adx_value",
+            "daily_trend", "entry", "stop_loss", "take_profit", "atr_pct",
+            "adr_pct", "sl_adr", "tp_adr", "adx_value",
             "rr_ratio", "outcome", "bars_to_outcome", "realized_r", "mae_r", "mfe_r",
             "trail_outcome", "trail_bars", "trail_realized_r",
         ])
