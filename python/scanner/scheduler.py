@@ -123,6 +123,7 @@ class ScannerScheduler:
         iskrel_liq_penetration_atr: float = 0.12,
         iskrel_liq_impulse_range_atr: float = 0.85,
         iskrel_liq_min_wick_pct: float = 0.30,
+        iskrel_liq_min_tp_rr: float = 0.0,
         iskrel_liq_channel_enabled: bool = True,
         iskrel_liq_channel_min_tp_rr: float = 1.0,
         iskrel_liq_channel_compression: bool = True,
@@ -229,6 +230,7 @@ class ScannerScheduler:
         self.iskrel_liq_penetration_atr = iskrel_liq_penetration_atr
         self.iskrel_liq_impulse_range_atr = iskrel_liq_impulse_range_atr
         self.iskrel_liq_min_wick_pct = iskrel_liq_min_wick_pct
+        self.iskrel_liq_min_tp_rr = iskrel_liq_min_tp_rr
         self.iskrel_liq_channel_enabled = iskrel_liq_channel_enabled
         self.iskrel_liq_channel_min_tp_rr = iskrel_liq_channel_min_tp_rr
         self.iskrel_liq_channel_compression = iskrel_liq_channel_compression
@@ -1034,6 +1036,7 @@ class ScannerScheduler:
                         penetration_atr=self.iskrel_liq_penetration_atr,
                         impulse_range_atr=self.iskrel_liq_impulse_range_atr,
                         min_wick_pct=self.iskrel_liq_min_wick_pct,
+                        min_tp_rr=self.iskrel_liq_min_tp_rr,
                     )
                     if sweep is not None:
                         if await self._setup_trend_filter_allows(

@@ -220,6 +220,8 @@ class Settings(BaseSettings):
     iskrel_liq_penetration_atr: float = 0.12
     iskrel_liq_impulse_range_atr: float = 0.85
     iskrel_liq_min_wick_pct: float = 0.30
+    # Equal-pool sweep only; 0 = off. Channel path uses iskrel_liq_channel_min_tp_rr.
+    iskrel_liq_min_tp_rr: float = 0.0
     iskrel_liq_channel_enabled: bool = True
     iskrel_liq_channel_min_tp_rr: float = 1.0
     iskrel_liq_channel_compression: bool = True
