@@ -138,6 +138,11 @@ class ScannerScheduler:
         rule_engine_enabled: bool = False,
         rule_engine_notify: bool = False,
         rule_engine_cfg: object | None = None,
+        bw_exh_enabled: bool = False,
+        bw_exh_notify: bool = False,
+        bw_exh_cfg: object | None = None,
+        bw_exh_timeframes: list[str] | None = None,
+        bw_exh_kline_limit: int = 300,
     ):
         self.client = client
         self.universe = universe
@@ -256,6 +261,14 @@ class ScannerScheduler:
         self.last_rule_scan: dict = {}
         self._last_flow_seen: int = 0
 
+        self.bw_exh_enabled = bw_exh_enabled and bw_exh_cfg is not None
+        self.bw_exh_notify = bw_exh_notify
+        self.bw_exh_cfg = bw_exh_cfg
+        self.bw_exh_timeframes = [t.lower() for t in (bw_exh_timeframes or [])]
+        self.bw_exh_kline_limit = max(80, bw_exh_kline_limit)
+        self._last_bw_exh_seen: dict[str, int] = {}
+        self.last_bw_exh: list[dict] = []
+
         # Stats exposed via /health
         self.stats = {
             "passes": 0,
@@ -285,6 +298,9 @@ class ScannerScheduler:
             "last_rule_engine_at": None,
             "flow_snapshot_passes": 0,
             "last_flow_snapshot_at": None,
+            "bw_exh_passes": 0,
+            "bw_exh_alerts": 0,
+            "last_bw_exh_at": None,
         }
 
     # ─── Lifecycle ───────────────────────────────────────────────────────
@@ -303,6 +319,9 @@ class ScannerScheduler:
         if self.channel_enabled:
             for tf in self.channel_timeframes:
                 self._last_channel_seen[tf] = _last_close_ts(now, _tf_seconds(tf))
+        if self.bw_exh_enabled:
+            for tf in self.bw_exh_timeframes:
+                self._last_bw_exh_seen[tf] = _last_close_ts(now, _tf_seconds(tf))
         if self.iskrel_sd_enabled:
             for tf in self.iskrel_sd_timeframes:
                 self._last_iskrel_sd_seen[tf] = _last_close_ts(now, _tf_seconds(tf))
@@ -411,6 +430,19 @@ class ScannerScheduler:
                         self._last_channel_seen[tf] = cur
                     except Exception:
                         logger.exception("Channel pass failed tf=%s", tf)
+                        self.stats["errors"] += 1
+
+        if self.bw_exh_enabled:
+            for tf in self.bw_exh_timeframes:
+                tf_sec = _tf_seconds(tf)
+                cur = _last_close_ts(now, tf_sec)
+                last = self._last_bw_exh_seen.get(tf, 0)
+                if (cur > last) and (now - cur >= 5):
+                    try:
+                        await self._bw_exh_pass(tf)
+                        self._last_bw_exh_seen[tf] = cur
+                    except Exception:
+                        logger.exception("Exhaustion-zone pass failed tf=%s", tf)
                         self.stats["errors"] += 1
 
         if self.iskrel_sd_enabled:
@@ -842,6 +874,67 @@ class ScannerScheduler:
         self.stats["last_channel_at"] = int(time.time())
         logger.info(
             "Channel pass tf=%s: symbols=%d setups=%d alerts=%d",
+            tf,
+            len(symbols),
+            len(rows),
+            alerts,
+        )
+
+    async def _bw_exh_pass(self, tf: str) -> None:
+        """Donchian breakout + exhaustion-zone mean reversion. Closed bar only.
+
+        The mean-reversion short is taken while price is still extended, so
+        this pass does not use the 15m EMA200 trend filter. That filter would
+        veto the fade the zone is there to mark.
+        """
+        from bw_exh.alert import setup_to_tvsignal
+        from bw_exh.scan import scan_symbol, setup_to_row
+
+        cfg = self.bw_exh_cfg
+        if cfg is None:
+            return
+        symbols = await self.universe.get()
+        if not symbols:
+            return
+        limit = self.bw_exh_kline_limit
+
+        async def one(sym: str):
+            async with self.sem:
+                try:
+                    df = await self.client.fetch_klines(sym, tf, limit=limit)
+                    if df is None or len(df) < cfg.min_bars:
+                        return []
+                    return scan_symbol(sym, tf, df, cfg=cfg, drop_forming=True)
+                except Exception as exc:
+                    logger.warning("bw exhaustion scan %s %s: %s", sym, tf, exc)
+                    return []
+
+        gathered = await asyncio.gather(*(one(s) for s in symbols))
+        rows: list[dict] = []
+        alerts = 0
+        for setups in gathered:
+            for setup in setups or []:
+                rows.append(setup_to_row(setup, alert=True))
+                if not self.bw_exh_notify:
+                    continue
+                sig = setup_to_tvsignal(setup)
+                try:
+                    if await self.dispatcher.dispatch_inbound(sig):
+                        alerts += 1
+                        self.stats["alerts_dispatched"] += 1
+                        self.stats["bw_exh_alerts"] += 1
+                except Exception:
+                    logger.exception("bw exhaustion dispatch failed for %s", setup.symbol)
+
+        kept = [r for r in self.last_bw_exh if (r.get("timeframe") or "").lower() != tf.lower()]
+        self.last_bw_exh = sorted(
+            kept + rows,
+            key=lambda r: (r.get("timeframe", ""), r.get("symbol", ""), r.get("mode", "")),
+        )
+        self.stats["bw_exh_passes"] += 1
+        self.stats["last_bw_exh_at"] = int(time.time())
+        logger.info(
+            "Exhaustion-zone pass tf=%s: symbols=%d setups=%d alerts=%d",
             tf,
             len(symbols),
             len(rows),

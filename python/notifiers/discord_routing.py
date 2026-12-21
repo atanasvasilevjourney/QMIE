@@ -21,6 +21,7 @@ ROUTE_BUCKETS = (
     "tema",
     "daily",
     "channel",
+    "bw_exh",
     "levier",
     "long_vol",
     "iskrel_sd",
@@ -63,6 +64,9 @@ def discord_route_bucket(sig: TVSignal) -> str:
         return "iskrel_sd"
     if "iskrel-liq" in strat:
         return "iskrel_liq"
+    compact = strat.replace("-", "")
+    if "bwbreakout" in compact or "bwexhmr" in compact or setup in ("bw_breakout", "bw_mr"):
+        return "bw_exh"
     if "channel" in strat:
         return "channel"
     if setup in ("expansion", "breakout"):

@@ -23,6 +23,8 @@ Endpoints:
   POST /longvol/once          admin: force one long-vol pass (alerts if enabled)
   GET  /channel/candidates    last channel scan rows (all TFs)
   POST /channel/once          admin: force channel pass (?tf=4h, notify)
+  GET  /bw/candidates         exhaustion-zone breakout + mean-reversion rows
+  POST /bw/once               admin: force one exhaustion-zone pass (?tf=15m)
   GET  /levier/leaderboard    30m tape leaderboard (#LevierScan-style)
   POST /levier/once           admin: force one LeveriScan pass
   GET  /rules/catalog         rule catalogue (tickdeck-style copy)
@@ -328,6 +330,25 @@ async def lifespan(app: FastAPI):
             logger.exception("Channel config failed; module disabled")
             channel_cfg = None
 
+    bw_exh_cfg = None
+    if s.bw_exh_enabled:
+        try:
+            from bw_exh.config import BwConfig
+
+            bw_exh_cfg = BwConfig(
+                min_score=s.bw_exh_min_score,
+                z_entry=s.bw_exh_z_entry,
+                min_rr=s.bw_exh_min_rr,
+                fallback_rr=s.bw_exh_fallback_rr,
+            )
+            logger.info(
+                "Exhaustion-zone book enabled (tfs=%s)",
+                ",".join(s.bw_exh_timeframes_list),
+            )
+        except Exception:
+            logger.exception("Exhaustion-zone config failed; module disabled")
+            bw_exh_cfg = None
+
     rule_engine_cfg = None
     if s.rule_engine_enabled:
         try:
@@ -423,6 +444,11 @@ async def lifespan(app: FastAPI):
         channel_timeframes=s.channel_timeframes_list,
         channel_modes=tuple(s.channel_modes_list),
         channel_kline_limit=s.channel_kline_limit,
+        bw_exh_enabled=s.bw_exh_enabled and bw_exh_cfg is not None,
+        bw_exh_notify=s.bw_exh_notify,
+        bw_exh_cfg=bw_exh_cfg,
+        bw_exh_timeframes=s.bw_exh_timeframes_list,
+        bw_exh_kline_limit=s.bw_exh_kline_limit,
         iskrel_sd_enabled=s.iskrel_sd_enabled,
         iskrel_sd_notify=s.iskrel_sd_notify,
         iskrel_sd_timeframes=s.iskrel_sd_timeframes_list,
@@ -637,6 +663,8 @@ async def get_platform_hub() -> dict[str, Any]:
         signal_preview=signal_preview,
         radar_summary=radar_summary,
         rules_enabled_count=rules_n,
+        bw_enabled=bool(state.scheduler.bw_exh_enabled),
+        bw_rows=list(state.scheduler.last_bw_exh or []),
     )
 
 
@@ -970,6 +998,63 @@ async def channel_once(
         "notified": prev if notify is None else notify,
         "setups": len(state.scheduler.last_channel or []),
         "channel_alerts": state.scheduler.stats.get("channel_alerts"),
+    }
+
+
+@app.get("/bw/candidates")
+async def bw_candidates(timeframe: str | None = None) -> dict[str, Any]:
+    """Last exhaustion-zone book: Donchian breakout and episode mean reversion."""
+    if state.scheduler is None:
+        raise HTTPException(503, "scanner_not_ready")
+    rows = list(state.scheduler.last_bw_exh or [])
+    if timeframe:
+        tf = timeframe.strip().lower()
+        rows = [r for r in rows if (r.get("timeframe") or "").lower() == tf]
+    return {
+        "places_orders": False,
+        "enabled": state.scheduler.bw_exh_enabled,
+        "timeframes": state.scheduler.bw_exh_timeframes,
+        "count": len(rows),
+        "stats": {
+            "bw_exh_passes": state.scheduler.stats.get("bw_exh_passes"),
+            "bw_exh_alerts": state.scheduler.stats.get("bw_exh_alerts"),
+            "last_bw_exh_at": state.scheduler.stats.get("last_bw_exh_at"),
+        },
+        "candidates": rows,
+    }
+
+
+@app.post("/bw/once")
+async def bw_once(
+    tf: str = "15m",
+    notify: bool | None = None,
+) -> dict[str, Any]:
+    """Admin: force one exhaustion-zone pass. Default notify follows BW_EXH_NOTIFY."""
+    if state.scheduler is None:
+        raise HTTPException(503, "scanner_not_ready")
+    if not state.scheduler.bw_exh_enabled:
+        raise HTTPException(400, "bw_exh_disabled")
+    tfl = tf.strip().lower()
+    if tfl not in state.scheduler.bw_exh_timeframes:
+        raise HTTPException(400, f"timeframe_not_enabled: {tfl}")
+    prev = state.scheduler.bw_exh_notify
+    if notify is not None:
+        state.scheduler.bw_exh_notify = notify
+    try:
+        await state.scheduler._bw_exh_pass(tfl)
+    finally:
+        state.scheduler.bw_exh_notify = prev
+    rows = [
+        r for r in (state.scheduler.last_bw_exh or [])
+        if (r.get("timeframe") or "").lower() == tfl
+    ]
+    return {
+        "ok": True,
+        "places_orders": False,
+        "timeframe": tfl,
+        "notified": prev if notify is None else notify,
+        "setups": len(rows),
+        "bw_exh_alerts": state.scheduler.stats.get("bw_exh_alerts"),
     }
 
 

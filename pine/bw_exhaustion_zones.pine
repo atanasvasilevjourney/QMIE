@@ -1,0 +1,103 @@
+//@version=6
+indicator("QMIE Exhaustion Zones", "QMIE EXH", overlay=true, max_boxes_count=200)
+// Closed-bar RSI saturation episodes. The zone is the extreme bar's wick.
+// Same formation rules as python/bw_exh/zones.py. Not the TEMA score.
+
+rsiLen = input.int(14, "RSI length", minval=2)
+obLevel = input.float(70.0, "High saturation")
+osLevel = input.float(30.0, "Low saturation")
+deepLevel = input.float(80.0, "Deep saturation")
+fadeBars = input.int(5, "Fast fade bars", minval=1)
+minThick = input.float(0.25, "Min thickness (ATR)")
+maxHeight = input.float(3.0, "Max height (ATR)")
+atrLen = input.int(14, "ATR length", minval=1)
+volLen = input.int(20, "Volume MA", minval=1)
+
+rsi = ta.rsi(close, rsiLen)
+atr = ta.atr(atrLen)
+volMa = ta.sma(volume, volLen)
+
+var bool hiOn = false
+var float hiExt = na
+var int hiExtBar = na
+var float hiPeak = na
+var int hiPeakBar = na
+var float hiPrevExt = na
+var float hiPrevPeak = na
+var bool loOn = false
+var float loExt = na
+var int loExtBar = na
+var float loPeak = na
+var int loPeakBar = na
+var float loPrevExt = na
+var float loPrevPeak = na
+
+f_grade(int score) =>
+    score >= 6 ? "S" : score >= 5 ? "A" : score >= 4 ? "B" : score >= 3 ? "C" : "D"
+
+f_spawn(bool bull, float ext, int extBar, float peakRsi, int peakBar, float prevExt, float prevPeak) =>
+    int ago = bar_index - extBar
+    if ago >= 0 and ago <= 400 and not na(atr)
+        float bodyTop = math.max(open[ago], close[ago])
+        float bodyBot = math.min(open[ago], close[ago])
+        float top = bull ? bodyBot : ext
+        float bot = bull ? ext : bodyTop
+        if top - bot < minThick * atr
+            if bull
+                top := bot + minThick * atr
+            else
+                bot := top - minThick * atr
+        if top - bot <= maxHeight * atr
+            float body = math.abs(close[ago] - open[ago])
+            float upper = high[ago] - math.max(open[ago], close[ago])
+            float lower = math.min(open[ago], close[ago]) - low[ago]
+            float depthRef = bull ? 100.0 - deepLevel : deepLevel
+            int pDepth = bull ? (peakRsi <= depthRef ? 2 : 1) : (peakRsi >= depthRef ? 2 : 1)
+            int pVol = volume[ago] > volMa[ago] ? 1 : 0
+            int pFade = bar_index - peakBar <= fadeBars ? 1 : 0
+            bool divOk = not na(prevExt) and not na(prevPeak) and (bull ? (ext < prevExt and peakRsi > prevPeak) : (ext > prevExt and peakRsi < prevPeak))
+            int pDiv = divOk ? 1 : 0
+            int pWick = (bull ? lower > body * 0.45 : upper > body * 0.45) ? 1 : 0
+            int score = pDepth + pVol + pFade + pDiv + pWick
+            color ink = bull ? color.new(#22C784, 72) : color.new(#F0616D, 72)
+            box.new(extBar, top, bar_index + 40, bot, bgcolor=ink, border_color=bull ? #22C784 : #F0616D, text="Exh " + (bull ? "Low " : "High ") + f_grade(score) + " " + str.tostring(score), text_size=size.tiny)
+
+if barstate.isconfirmed
+    if rsi >= obLevel
+        if not hiOn
+            hiOn := true
+            hiExt := high
+            hiExtBar := bar_index
+            hiPeak := rsi
+            hiPeakBar := bar_index
+        else
+            if high > hiExt
+                hiExt := high
+                hiExtBar := bar_index
+            if rsi > hiPeak
+                hiPeak := rsi
+                hiPeakBar := bar_index
+    else if hiOn
+        hiOn := false
+        f_spawn(false, hiExt, hiExtBar, hiPeak, hiPeakBar, hiPrevExt, hiPrevPeak)
+        hiPrevExt := hiExt
+        hiPrevPeak := hiPeak
+    if rsi <= osLevel
+        if not loOn
+            loOn := true
+            loExt := low
+            loExtBar := bar_index
+            loPeak := rsi
+            loPeakBar := bar_index
+        else
+            if low < loExt
+                loExt := low
+                loExtBar := bar_index
+            if rsi < loPeak
+                loPeak := rsi
+                loPeakBar := bar_index
+    else if loOn
+        loOn := false
+        f_spawn(true, loExt, loExtBar, loPeak, loPeakBar, loPrevExt, loPrevPeak)
+        loPrevExt := loExt
+        loPrevPeak := loPeak

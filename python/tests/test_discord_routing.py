@@ -43,6 +43,8 @@ def test_route_bucket_tema_and_daily():
         discord_route_bucket(_sig(strategy="QMIE-ChannelBreakout-4h"))
         == "channel"
     )
+    assert discord_route_bucket(_sig(strategy="QMIE-BwBreakout-15m")) == "bw_exh"
+    assert discord_route_bucket(_sig(strategy="QMIE-BwExhMR-15m")) == "bw_exh"
     assert discord_route_bucket(_sig(strategy="RULE-momentum_4h")) == "rules"
     assert (
         discord_route_bucket(_sig(strategy="Iskrel-Liq-15m"))

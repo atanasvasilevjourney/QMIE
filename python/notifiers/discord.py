@@ -203,6 +203,10 @@ class DiscordNotifier(Notifier):
             title_action = "CHANNEL BREAKOUT LONG" if side is Side.BUY else "CHANNEL BREAKOUT SHORT"
         elif setup == "channel_mr" or "channelmr" in strat.replace("-", ""):
             title_action = "CHANNEL MR LONG" if side is Side.BUY else "CHANNEL MR SHORT"
+        elif setup == "bw_breakout" or "bwbreakout" in strat.replace("-", ""):
+            title_action = "EXHAUSTION BREAKOUT LONG" if side is Side.BUY else "EXHAUSTION BREAKOUT SHORT"
+        elif setup == "bw_mr" or "bwexhmr" in strat.replace("-", ""):
+            title_action = "EXHAUSTION MR LONG" if side is Side.BUY else "EXHAUSTION MR SHORT"
         elif "scanner" in strat:
             title_action = "TEMA BUY — LEVERAGE" if side is Side.BUY else "TEMA SELL — LEVERAGE"
         if sig.event.value in ("exit", "close"):

@@ -71,8 +71,21 @@ def _is_expansion(flat: dict[str, Any]) -> bool:
     )
 
 
+def _is_bw(flat: dict[str, Any]) -> bool:
+    """Exhaustion-zone book. Not a TEMA grade and not the daily color flip."""
+    strat = _s(flat.get("strategy")).lower().replace("-", "")
+    setup = _s(flat.get("setup_type")).lower()
+    reason = _s(flat.get("reason")).lower()
+    return (
+        "bwbreakout" in strat
+        or "bwexhmr" in strat
+        or setup.startswith("bw_")
+        or reason.startswith("bw_")
+    )
+
+
 def _is_breakout(flat: dict[str, Any]) -> bool:
-    if _is_exit(flat) or _is_expansion(flat):
+    if _is_exit(flat) or _is_expansion(flat) or _is_bw(flat):
         return False
     strat = _s(flat.get("strategy"))
     reason = _s(flat.get("reason"))
@@ -97,7 +110,13 @@ def _is_channel(flat: dict[str, Any]) -> bool:
 
 
 def _is_tema_aa(flat: dict[str, Any]) -> bool:
-    if _is_exit(flat) or _is_breakout(flat) or _is_expansion(flat) or _is_channel(flat):
+    if (
+        _is_exit(flat)
+        or _is_breakout(flat)
+        or _is_expansion(flat)
+        or _is_channel(flat)
+        or _is_bw(flat)
+    ):
         return False
     grade = _s(flat.get("grade"))
     if grade not in ("A", "A+"):
