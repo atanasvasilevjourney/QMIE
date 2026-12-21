@@ -138,3 +138,22 @@ class TestPaperBook:
         assert closed_rows[0]["outcome"] == "LOSS"
         assert closed_rows[0]["exit_reason"] == "stop_loss"
         assert closed_rows[0]["pnl"] == pytest.approx(-50.0)
+
+    async def test_notify_exits_invokes_callback(self, db: Database):
+        seen: list[dict] = []
+
+        async def on_close(row: dict) -> None:
+            seen.append(row)
+
+        book = PaperBook(
+            db,
+            notional_usdt=1000.0,
+            notify_exits=True,
+            on_fill_closed=on_close,
+        )
+        sid = await db.insert_signal(_sig(bar_time=int(pd.Timestamp("2024-01-01", tz="UTC").value // 1_000_000)))
+        await book.open_entry(sid)
+        df = _bars(lows=[99, 94], highs=[101, 100], start="2024-01-01 00:00:00")
+        await book.mark_from_bars(df, symbol="BTCUSDT", timeframe="1h")
+        assert len(seen) == 1
+        assert seen[0]["exit_reason"] == "stop_loss"

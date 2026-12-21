@@ -127,6 +127,7 @@ class Settings(BaseSettings):
     # ─── Paper book (auto journal vs alerts; never an order) ─────────────
     paper_enabled:       bool = True
     paper_notional_usdt: float = 1000.0
+    # Reply on the original Discord entry alert when paper or manual journal closes.
     paper_notify_exits:  bool = False
 
     # ─── Setup lanes trend filter (channel + Iskrel S/D + liq; not TEMA) ─

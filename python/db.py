@@ -194,6 +194,10 @@ class Database:
             await db.execute("ALTER TABLE signals ADD COLUMN daily_trend TEXT")
         if "funding_rate" not in cols:
             await db.execute("ALTER TABLE signals ADD COLUMN funding_rate REAL")
+        if "discord_message_id" not in cols:
+            await db.execute("ALTER TABLE signals ADD COLUMN discord_message_id TEXT")
+        if "discord_channel_id" not in cols:
+            await db.execute("ALTER TABLE signals ADD COLUMN discord_channel_id TEXT")
         async with db.execute("PRAGMA table_info(fills)") as cur:
             fill_cols = {row[1] for row in await cur.fetchall()}
         if "pnl" not in fill_cols:
@@ -253,6 +257,26 @@ class Database:
             ) as cur:
                 row = await cur.fetchone()
                 return dict(row) if row else None
+
+    async def update_signal_discord_delivery(
+        self,
+        signal_id: int,
+        *,
+        message_id: str,
+        channel_id: str,
+    ) -> None:
+        if not signal_id or not message_id:
+            return
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                """
+                UPDATE signals
+                SET discord_message_id = ?, discord_channel_id = ?
+                WHERE id = ?
+                """,
+                (message_id, channel_id or None, signal_id),
+            )
+            await db.commit()
 
     async def recent_signals(self, limit: int = 50) -> list[dict]:
         async with aiosqlite.connect(self.path) as db:

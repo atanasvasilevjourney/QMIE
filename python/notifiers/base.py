@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import logging
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import Any, Optional
 
 from models import TVSignal, BrokerResponse
+from notifier_delivery import DiscordDelivery
 
 logger = logging.getLogger(__name__)
 
@@ -27,8 +28,12 @@ class Notifier(ABC):
     enabled: bool = True
 
     @abstractmethod
-    async def send_signal(self, sig: TVSignal,
-                          broker_resp: BrokerResponse | None = None) -> None: ...
+    async def send_signal(
+        self,
+        sig: TVSignal,
+        broker_resp: BrokerResponse | None = None,
+    ) -> Optional[DiscordDelivery]:
+        ...
 
     async def send_text(self, message: str) -> None:
         """Optional admin/heartbeat channel. Default: log only."""

@@ -85,6 +85,7 @@ from improve.checklist import evaluate_native, flatten_signal
 from improve.desk import run_desk
 from journal import JournalError, close_fill, create_fill, drift_message
 from paper import PaperBook
+from trade_notify import discord_reply_for_closed_fill
 from guide import trading_guide
 from screens import VIEWS, build_screens
 from scanner.flow_metrics import VIEWS as FLOW_VIEWS, build_flow_screener, flow_row_for_symbol
@@ -261,11 +262,19 @@ async def lifespan(app: FastAPI):
         max_signals_per_symbol_per_day=s.sig_max_signals_per_symbol_per_day,
         paper=None,
     )
+    async def _on_fill_closed(fill_row: dict[str, Any]) -> None:
+        if not s.paper_notify_exits or state.db is None:
+            return
+        await discord_reply_for_closed_fill(
+            state.db, state.notifiers, fill=fill_row
+        )
+
     paper = PaperBook(
         db,
         enabled=s.paper_enabled,
         notional_usdt=s.paper_notional_usdt,
         notify_exits=s.paper_notify_exits,
+        on_fill_closed=_on_fill_closed if s.paper_notify_exits else None,
     )
     dispatcher.paper = paper
     state.paper = paper
@@ -1464,6 +1473,15 @@ async def agents_analysis(signal_id: int) -> dict[str, Any]:
     )
 
 
+async def _maybe_discord_trade_reply(fill_row: dict[str, Any]) -> None:
+    s = state.settings
+    if s is None or not s.paper_notify_exits or state.db is None:
+        return
+    await discord_reply_for_closed_fill(
+        state.db, state.notifiers, fill=fill_row
+    )
+
+
 async def _maybe_notify_journal_drift() -> None:
     s = state.settings
     if s is None or s.journal_oos_win_pct is None or state.db is None:
@@ -1493,6 +1511,7 @@ async def post_journal(body: JournalCreate) -> dict[str, Any]:
         row = await create_fill(state.db, body)
     except JournalError as e:
         raise HTTPException(e.status, e.detail)
+    await _maybe_discord_trade_reply(row)
     await _maybe_notify_journal_drift()
     return row
 
@@ -1542,6 +1561,7 @@ async def patch_journal(fill_id: int, body: JournalClose) -> dict[str, Any]:
         row = await close_fill(state.db, fill_id, body)
     except JournalError as e:
         raise HTTPException(e.status, e.detail)
+    await _maybe_discord_trade_reply(row)
     await _maybe_notify_journal_drift()
     return row
 

@@ -25,7 +25,8 @@ from typing import Any, Optional
 import aiohttp
 
 from .base import Notifier, NotifierError
-from models import AssetClass, BrokerResponse, Side, TVSignal
+from models import AssetClass, BrokerResponse, EventType, Side, TVSignal
+from notifier_delivery import DiscordDelivery
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +86,7 @@ class DiscordNotifier(Notifier):
         username: str = "QMIE",
         avatar_url: str = "",
         timeout: float = 5.0,
+        capture_delivery: bool = True,
         notifier_name: str | None = None,
         accepts_signal=None,
     ):
@@ -92,6 +94,7 @@ class DiscordNotifier(Notifier):
         self.username = username
         self.avatar_url = avatar_url
         self.timeout = timeout
+        self.capture_delivery = capture_delivery
         self._session: aiohttp.ClientSession | None = None
         if notifier_name:
             self.name = notifier_name
@@ -101,6 +104,13 @@ class DiscordNotifier(Notifier):
         if self._accepts_signal is None:
             return True
         return bool(self._accepts_signal(sig))
+
+    def _webhook_execute_url(self, *, wait: bool) -> str:
+        base = self.webhook_url.rstrip("/")
+        if not wait:
+            return base
+        sep = "&" if "?" in base else "?"
+        return f"{base}{sep}wait=true"
 
     async def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
@@ -196,7 +206,12 @@ class DiscordNotifier(Notifier):
         elif "scanner" in strat:
             title_action = "TEMA BUY — LEVERAGE" if side is Side.BUY else "TEMA SELL — LEVERAGE"
         if sig.event.value in ("exit", "close"):
-            title_action = "EXIT"
+            setup = getattr(sig, "setup_type", None)
+            if setup == "trade_update":
+                label = (sig.reason or "Closed").upper()
+                title_action = f"TRADE UPDATE — {label}"
+            else:
+                title_action = "EXIT"
         title = f"{title_action} — {sig.symbol}"
         if sig.timeframe:
             title += f" · {sig.timeframe}"
@@ -264,6 +279,48 @@ class DiscordNotifier(Notifier):
                 "inline": True,
             })
 
+        entry_px = getattr(sig, "entry_price", None)
+        exit_px = getattr(sig, "exit_price", None) or (
+            sig.signal_price if sig.event.value in ("exit", "close") else None
+        )
+        pnl = getattr(sig, "pnl", None)
+        r_mult = getattr(sig, "realized_r", None)
+        outcome = getattr(sig, "outcome", None)
+        fill_source = getattr(sig, "fill_source", None)
+        if entry_px is not None:
+            fields.append({
+                "name": "Entry",
+                "value": _fmt_price(float(entry_px), ac),
+                "inline": True,
+            })
+        if exit_px is not None and getattr(sig, "setup_type", None) == "trade_update":
+            fields.append({
+                "name": "Exit",
+                "value": _fmt_price(float(exit_px), ac),
+                "inline": True,
+            })
+        if r_mult is not None:
+            fields.append({
+                "name": "R",
+                "value": f"{float(r_mult):+.2f}R",
+                "inline": True,
+            })
+        if pnl is not None:
+            p_sign = "+" if float(pnl) >= 0 else ""
+            fields.append({
+                "name": "PnL (book)",
+                "value": f"{p_sign}{float(pnl):,.2f} USDT",
+                "inline": True,
+            })
+        if outcome:
+            fields.append({"name": "Outcome", "value": str(outcome), "inline": True})
+        if fill_source:
+            fields.append({
+                "name": "Source",
+                "value": "Paper" if fill_source == "paper" else "Manual journal",
+                "inline": True,
+            })
+
         # SL / TP
         if sig.stop_loss is not None:
             fields.append({"name": "Stop",   "value": _fmt_price(sig.stop_loss, ac), "inline": True})
@@ -318,8 +375,42 @@ class DiscordNotifier(Notifier):
         return embed
 
     # ─── Send ────────────────────────────────────────────────────────────
-    async def send_signal(self, sig: TVSignal,
-                          broker_resp: BrokerResponse | None = None) -> None:
+    async def _post_json(
+        self,
+        body: dict[str, Any],
+        *,
+        wait: bool,
+    ) -> Optional[DiscordDelivery]:
+        try:
+            session = await self._get_session()
+            url = self._webhook_execute_url(wait=wait)
+            async with session.post(url, json=body) as resp:
+                if resp.status >= 400:
+                    text = await resp.text()
+                    raise NotifierError(
+                        f"Discord HTTP {resp.status}: {text[:300]}"
+                    )
+                if resp.status == 204 or not wait:
+                    return None
+                data = await resp.json()
+                mid = data.get("id")
+                if not mid:
+                    return None
+                return DiscordDelivery(
+                    message_id=str(mid),
+                    channel_id=str(data.get("channel_id") or ""),
+                )
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.error("Discord send failed: %s", e)
+        except NotifierError as e:
+            logger.error("%s", e)
+        return None
+
+    async def send_signal(
+        self,
+        sig: TVSignal,
+        broker_resp: BrokerResponse | None = None,
+    ) -> Optional[DiscordDelivery]:
         embed = self._build_embed(sig, broker_resp)
         body: dict[str, Any] = {
             "username": self.username,
@@ -330,20 +421,35 @@ class DiscordNotifier(Notifier):
         if self.avatar_url:
             body["avatar_url"] = self.avatar_url
 
-        try:
-            session = await self._get_session()
-            async with session.post(self.webhook_url, json=body) as resp:
-                if resp.status >= 400:
-                    text = await resp.text()
-                    raise NotifierError(
-                        f"Discord HTTP {resp.status}: {text[:300]}"
-                    )
-                # 204 No Content is the success case for webhooks
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            # We never raise — notifier failures are non-fatal.
-            logger.error("Discord send failed: %s", e)
-        except NotifierError as e:
-            logger.error("%s", e)
+        wait = (
+            self.capture_delivery
+            and sig.event is EventType.ENTRY
+            and getattr(sig, "setup_type", None) != "levier_scan"
+        )
+        return await self._post_json(body, wait=wait)
+
+    async def send_reply(
+        self,
+        message_id: str,
+        channel_id: Optional[str],
+        sig: TVSignal,
+        broker_resp: BrokerResponse | None = None,
+    ) -> None:
+        """Threaded reply on the original entry webhook message."""
+        embed = self._build_embed(sig, broker_resp)
+        body: dict[str, Any] = {
+            "username": self.username,
+            "embeds": [embed],
+            "message_reference": {
+                "message_id": message_id,
+                "fail_if_not_exists": False,
+            },
+        }
+        if channel_id:
+            body["message_reference"]["channel_id"] = channel_id
+        if self.avatar_url:
+            body["avatar_url"] = self.avatar_url
+        await self._post_json(body, wait=False)
 
     async def send_text(self, message: str) -> None:
         """Plain admin message (heartbeat, halt notice, etc)."""
