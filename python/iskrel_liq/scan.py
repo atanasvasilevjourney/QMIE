@@ -112,6 +112,7 @@ def liq_setup_at_bar(
     penetration_atr: float = 0.12,
     impulse_range_atr: float = 0.85,
     min_wick_pct: float = 0.30,
+    min_tp_rr: float = 0.0,
     pivot_left: int = 3,
     pivot_right: int = 3,
 ) -> Optional[LiqSetup]:
@@ -174,6 +175,14 @@ def liq_setup_at_bar(
         tp = nearest_wick_target(closed, bar_i, side, price, sell_pools, buy_pools, atr_now)
         if tp >= price:
             tp = price - 1.5 * atr_now
+
+    risk = abs(price - sl)
+    if risk <= 0:
+        return None
+    reward = abs(tp - price)
+    rr = reward / risk
+    if min_tp_rr > 0 and rr < min_tp_rr:
+        return None
 
     tema: ScanResult | None = None
     if len(closed) >= 220 and (require_tema or min_adx > 0):
@@ -242,6 +251,7 @@ def scan_liq_setup(
     penetration_atr: float = 0.12,
     impulse_range_atr: float = 0.85,
     min_wick_pct: float = 0.30,
+    min_tp_rr: float = 0.0,
     pivot_left: int = 3,
     pivot_right: int = 3,
 ) -> Optional[LiqSetup]:
@@ -267,6 +277,7 @@ def scan_liq_setup(
         penetration_atr=penetration_atr,
         impulse_range_atr=impulse_range_atr,
         min_wick_pct=min_wick_pct,
+        min_tp_rr=min_tp_rr,
         pivot_left=pivot_left,
         pivot_right=pivot_right,
     )

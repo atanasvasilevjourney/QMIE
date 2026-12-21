@@ -445,6 +445,7 @@ async def lifespan(app: FastAPI):
         iskrel_liq_penetration_atr=s.iskrel_liq_penetration_atr,
         iskrel_liq_impulse_range_atr=s.iskrel_liq_impulse_range_atr,
         iskrel_liq_min_wick_pct=s.iskrel_liq_min_wick_pct,
+        iskrel_liq_min_tp_rr=s.iskrel_liq_min_tp_rr,
         iskrel_liq_channel_enabled=s.iskrel_liq_channel_enabled,
         iskrel_liq_channel_min_tp_rr=s.iskrel_liq_channel_min_tp_rr,
         iskrel_liq_channel_compression=s.iskrel_liq_channel_compression,
@@ -1088,6 +1089,7 @@ async def iskrel_liq_setups() -> dict[str, Any]:
         "timeframes": state.scheduler.iskrel_liq_timeframes,
         "require_tema": state.scheduler.iskrel_liq_require_tema,
         "min_grade": state.scheduler.iskrel_liq_min_grade,
+        "min_tp_rr": state.scheduler.iskrel_liq_min_tp_rr,
         "mtf_ema200": {
             "enabled": state.scheduler.iskrel_liq_mtf_ema_enabled,
             "ema_len": state.scheduler.iskrel_liq_mtf_ema_len,

@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 
 from iskrel_liq.levels import find_liquidity_pools, nearest_wick_target
-from iskrel_liq.scan import _sweep_buy, scan_liq_setup
+from iskrel_liq.scan import _sweep_buy, liq_setup_at_bar, scan_liq_setup
 
 
 def _ohlc(n: int, freq: str = "15min") -> pd.DataFrame:
@@ -90,3 +90,55 @@ def test_scan_liq_setup_on_synthetic_sweep():
         assert setup.side == "BUY"
         assert setup.take_profit > setup.signal_price
         assert setup.stop_loss < setup.sweep_low
+
+
+def test_min_tp_rr_rejects_tight_target():
+    df = _ohlc(150)
+    for i in (55, 72):
+        for j in range(i - 2, i + 3):
+            if j == i:
+                df.iloc[j, df.columns.get_loc("low")] = 98.5
+                df.iloc[j, df.columns.get_loc("close")] = 99.0
+            elif j != i:
+                df.iloc[j, df.columns.get_loc("low")] = 99.3
+    last = len(df) - 1
+    df.iloc[last] = {
+        "open": 99.0,
+        "high": 101.8,
+        "low": 97.5,
+        "close": 101.5,
+        "volume": 1.0,
+    }
+    bar_i = last
+    loose = liq_setup_at_bar(
+        df,
+        bar_i,
+        symbol="BTCUSDT",
+        timeframe="15m",
+        require_tema=False,
+        eq_tol_atr=0.6,
+        min_touches=2,
+        penetration_atr=0.05,
+        impulse_range_atr=0.5,
+        min_wick_pct=0.2,
+        pivot_left=2,
+        pivot_right=2,
+        min_tp_rr=0.0,
+    )
+    strict = liq_setup_at_bar(
+        df,
+        bar_i,
+        symbol="BTCUSDT",
+        timeframe="15m",
+        require_tema=False,
+        eq_tol_atr=0.6,
+        min_touches=2,
+        penetration_atr=0.05,
+        impulse_range_atr=0.5,
+        min_wick_pct=0.2,
+        pivot_left=2,
+        pivot_right=2,
+        min_tp_rr=99.0,
+    )
+    if loose is not None:
+        assert strict is None

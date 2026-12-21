@@ -102,6 +102,8 @@ services:
         value: 15m,1h,4h,1d
       - key: ISKREL_LIQ_REQUIRE_TEMA
         value: "false"
+      - key: ISKREL_LIQ_MIN_TP_RR
+        value: "0"
       - key: ISKREL_LIQ_CHANNEL_ENABLED
         value: "true"
       - key: ISKREL_LIQ_CHANNEL_MIN_TP_RR
