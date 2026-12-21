@@ -163,6 +163,34 @@ class BinanceClient(ExchangeClient):
             df = df.iloc[:-1]
         return df
 
+    async def fetch_exchange_info(self) -> list[dict[str, Any]]:
+        """Return raw ``symbols`` array from ``/fapi/v1/exchangeInfo``."""
+        url = f"{self.BASE}/fapi/v1/exchangeInfo"
+        s = await self._s()
+        async with s.get(url) as resp:
+            if resp.status >= 400:
+                text = await resp.text()
+                raise RuntimeError(
+                    f"Binance exchangeInfo HTTP {resp.status}: {text[:200]}")
+            payload = await resp.json()
+        rows = payload.get("symbols")
+        if not isinstance(rows, list):
+            return []
+        return [r for r in rows if isinstance(r, dict)]
+
+    async def fetch_tradfi_symbols(self, categories: set[str]) -> list[str]:
+        from .binance_tradfi import fallback_tradfi_symbols, select_tradfi_symbols
+
+        if not categories:
+            return []
+        try:
+            rows = await self.fetch_exchange_info()
+            if rows:
+                return select_tradfi_symbols(rows, categories)
+        except Exception as e:
+            logger.warning("Binance TradFi discovery failed: %s", e)
+        return fallback_tradfi_symbols(categories)
+
     async def fetch_top_volume_symbols(self, *, top_n: int,
                                        min_quote_volume: float) -> list[str]:
         if top_n <= 0:

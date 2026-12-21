@@ -269,6 +269,7 @@ async def lifespan(app: FastAPI):
         static_symbols=s.symbols_static,
         auto_top_n=s.scan_auto_universe_top_n,
         min_quote_volume=s.scan_min_24h_quote_volume,
+        binance_tradfi_categories=s.binance_tradfi_categories,
     )
 
     # Dispatcher
@@ -678,11 +679,15 @@ async def get_universe() -> dict[str, Any]:
     if state.scheduler is None:
         raise HTTPException(503, "scanner_not_ready")
     syms = await state.scheduler.universe.get()
-    return {
+    out: dict[str, Any] = {
         "count": len(syms),
         "timeframes": state.scheduler.timeframes,
         "symbols": syms,
     }
+    cats = getattr(state.scheduler.universe, "binance_tradfi_categories", None)
+    if cats:
+        out["binance_tradfi_categories"] = sorted(cats)
+    return out
 
 
 @app.post("/scan/once")

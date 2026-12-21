@@ -80,6 +80,10 @@ class Settings(BaseSettings):
     # Auto-discover top-N by 24h quote volume in addition to the static list
     scan_auto_universe_top_n:  int = 0     # 0 = static list only
     scan_min_24h_quote_volume: float = 50_000_000.0   # $50M filter
+    # Binance TradFi perps (stocks, indices/ETFs, metals, FX). USDT contracts
+    # only. Empty with SCAN_DATA_SOURCE=binance → default categories below.
+    # Empty with okx/bybit → off. Set to "none" or a single space to disable on Binance.
+    scan_binance_tradfi_categories: str = ""
 
     # Timeframes to scan. Pine alert syntax: 15m / 1h / 4h / 1d
     scan_timeframes: str = "1h,4h"
@@ -266,6 +270,20 @@ class Settings(BaseSettings):
         return [s.strip().upper() for s in self.scan_symbols.split(",") if s.strip()]
 
     @property
+    def binance_tradfi_categories(self) -> set[str]:
+        from scanner.binance_tradfi import parse_tradfi_categories
+
+        if self.scan_data_source.lower().strip() != "binance":
+            return set()
+        raw = self.scan_binance_tradfi_categories.strip()
+        if raw.lower() in ("", "none", "off", "false", "0"):
+            # Default TradFi mix when unset; explicit "none" disables.
+            if raw.lower() in ("none", "off", "false", "0"):
+                return set()
+            raw = "stocks,indices,metals,forex"
+        return parse_tradfi_categories(raw)
+
+    @property
     def timeframes_list(self) -> list[str]:
         return [t.strip().lower() for t in self.scan_timeframes.split(",") if t.strip()]
 
@@ -351,6 +369,16 @@ class Settings(BaseSettings):
             warnings.append(
                 f"SCAN_DATA_SOURCE={self.scan_data_source!r} not supported; "
                 "expected binance, bybit, or okx."
+            )
+        tradfi_raw = self.scan_binance_tradfi_categories.strip().lower()
+        if (
+            tradfi_raw
+            and tradfi_raw not in ("none", "off", "false", "0")
+            and self.scan_data_source.lower() != "binance"
+        ):
+            warnings.append(
+                "SCAN_BINANCE_TRADFI_CATEGORIES is set but SCAN_DATA_SOURCE is "
+                "not binance — TradFi symbols will not be merged."
             )
         if self.alloc_mode.lower() not in ("ranked", "all", "rotation"):
             warnings.append(

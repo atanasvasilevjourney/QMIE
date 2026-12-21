@@ -93,6 +93,20 @@ class TestValidateRuntime:
         warnings = s.validate_runtime()
         assert not any("DATA_SOURCE" in w for w in warnings)
 
+    def test_binance_tradfi_categories_default(self):
+        s = Settings(webhook_secret="x", scan_data_source="binance")
+        assert s.binance_tradfi_categories == {
+            "stocks", "indices", "metals", "forex",
+        }
+
+    def test_tradfi_categories_ignored_for_okx(self):
+        s = Settings(
+            webhook_secret="x",
+            scan_data_source="okx",
+            scan_binance_tradfi_categories="stocks,metals",
+        )
+        assert s.binance_tradfi_categories == set()
+
     def test_weights_total_property(self):
         s = Settings(webhook_secret="x")
         assert s.weights_total == 100
