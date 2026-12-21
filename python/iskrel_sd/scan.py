@@ -6,6 +6,7 @@ from typing import Optional
 
 import pandas as pd
 
+from iskrel_sd.exhaustion import ExhaustionConfig, ExhaustionRead, assess_exhaustion
 from iskrel_sd.zones import SDZone, build_zones, zone_for_bar
 from scanner.indicators import atr as atr_series
 from scanner.signal_engine import ScanResult, compute_signal
@@ -24,6 +25,10 @@ class SDSetup:
     tema_grade: str | None
     tema_score: float | None
     reason: str
+    lane: str = "exhaustion"  # exhaustion | ftmo
+    rsi_value: float | None = None
+    adx_value: float | None = None
+    exhaustion_summary: str | None = None
 
 
 def _grade_ok(grade: str, min_grade: str) -> bool:
@@ -43,6 +48,9 @@ def scan_sd_setup(
     min_adx: float = 0.0,
     sl_atr_pad: float = 0.3,
     tp_rr: float = 2.0,
+    lane: str = "exhaustion",
+    require_exhaustion: bool = True,
+    exhaustion_cfg: ExhaustionConfig | None = None,
 ) -> Optional[SDSetup]:
     """Evaluate last **closed** bar only (drop forming)."""
     if df is None or len(df) < 120:
@@ -74,8 +82,20 @@ def scan_sd_setup(
         risk = sl - price
         tp = price - tp_rr * risk if risk > 0 else price - tp_rr * atr_now
 
+    lane_l = (lane or "exhaustion").lower()
+    use_exhaust = lane_l in ("exhaustion", "both")
+    use_ftmo = lane_l in ("ftmo", "both")
+    if require_exhaustion and not use_exhaust:
+        use_exhaust = True
+
+    ex_read: ExhaustionRead | None = None
+    if use_exhaust and require_exhaustion:
+        ex_read = assess_exhaustion(closed, side=side, cfg=exhaustion_cfg)
+        if not ex_read.ok:
+            return None
+
     tema: ScanResult | None = None
-    if len(closed) >= 220:
+    if len(closed) >= 220 and (use_ftmo and require_tema or min_adx > 0):
         tema = compute_signal(
             closed,
             symbol=symbol,
@@ -90,7 +110,7 @@ def scan_sd_setup(
         grade_s = str(tema.grade)
         score_f = float(tema.score)
 
-    if require_tema:
+    if use_ftmo and require_tema:
         if tema is None or tema.side != side:
             return None
         if not _grade_ok(grade_s or "REJECT", min_tema_grade):
@@ -98,10 +118,13 @@ def scan_sd_setup(
         if min_adx > 0 and float(tema.adx_value) < min_adx:
             return None
 
+    signal_lane = "exhaustion" if (use_exhaust and require_exhaustion) else "ftmo"
     reason = (
         f"Iskrel {z.kind} zone tap @ {z.bottom:.4g}–{z.top:.4g} · "
-        f"FTMO swing {tp_rr:.0f}R · manual entry only"
+        f"{tp_rr:.0f}R swing · manual entry only"
     )
+    if ex_read is not None and ex_read.ok:
+        reason += f" · Exhaustion {ex_read.summary}"
     if grade_s:
         reason += f" · TEMA {grade_s}"
 
@@ -117,4 +140,8 @@ def scan_sd_setup(
         tema_grade=grade_s,
         tema_score=score_f,
         reason=reason,
+        lane=signal_lane,
+        rsi_value=ex_read.rsi if ex_read else None,
+        adx_value=ex_read.adx if ex_read else None,
+        exhaustion_summary=ex_read.summary if ex_read else None,
     )

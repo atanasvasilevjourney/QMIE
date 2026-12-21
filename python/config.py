@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     discord_username:       str = "QMIE"
     discord_avatar_url:     str = ""
     discord_enabled:        bool = True
+    discord_sd_webhook_url: Optional[str] = None
+    discord_sd_username:    str = "Iskrel-SD"
+    discord_sd_enabled:     bool = True
 
     ftmo_symbols_api_url: str = "https://ftmo.com/wp-json/ftmo/symbols"
     ftmo_symbols_ttl_sec: int = 86_400
@@ -126,6 +129,12 @@ class Settings(BaseSettings):
     paper_notional_usdt: float = 1000.0
     paper_notify_exits:  bool = False
 
+    # ─── Setup lanes trend filter (channel + Iskrel S/D + liq; not TEMA) ─
+    # No 15m short above 15m 200 EMA; no 15m long below (symmetric).
+    setup_trend_filter_enabled: bool = True
+    setup_trend_filter_tf: str = "15m"
+    setup_trend_filter_ema_len: int = 200
+
     # ─── Ranked asset allocation (which alerts to take, suggested size) ─
     alloc_mode:        str = "ranked"   # ranked | all | rotation
     alloc_top_long:    int = 3
@@ -178,14 +187,22 @@ class Settings(BaseSettings):
     channel_modes: str = "breakout,mean_reversion"
     channel_kline_limit: int = 300
 
-    # ─── Iskrel supply/demand + FTMO swing alerts (4h default; not TEMA score) ─
+    # ─── Iskrel supply/demand (multi-TF; exhaustion lane default; not TEMA scanner) ─
     iskrel_sd_enabled: bool = True
     iskrel_sd_notify: bool = True
-    iskrel_sd_timeframes: str = "4h"
-    iskrel_sd_require_tema: bool = True
+    iskrel_sd_timeframes: str = "15m,1h,4h,1d"
+    iskrel_sd_lane: str = "exhaustion"  # exhaustion | ftmo
+    iskrel_sd_require_exhaustion: bool = True
+    iskrel_sd_require_tema: bool = False
     iskrel_sd_min_grade: str = "A"
     iskrel_sd_kline_limit: int = 350
     iskrel_sd_tp_rr: float = 2.0
+    iskrel_sd_exhaustion_trend_bars: int = 12
+    iskrel_sd_exhaustion_min_trend_pct: float = 0.003
+    iskrel_sd_exhaustion_rsi_ob: float = 65.0
+    iskrel_sd_exhaustion_rsi_os: float = 35.0
+    iskrel_sd_exhaustion_adx_min: float = 18.0
+    iskrel_sd_exhaustion_adx_peak_bars: int = 8
 
     # ─── Iskrel liquidity sweeps (equal highs/lows, wick targets) ─────────
     iskrel_liq_enabled: bool = True
@@ -257,6 +274,19 @@ class Settings(BaseSettings):
     @property
     def iskrel_sd_timeframes_list(self) -> list[str]:
         return [t.strip().lower() for t in self.iskrel_sd_timeframes.split(",") if t.strip()]
+
+    @property
+    def iskrel_sd_exhaustion_config(self):
+        from iskrel_sd.exhaustion import ExhaustionConfig
+
+        return ExhaustionConfig(
+            trend_bars=self.iskrel_sd_exhaustion_trend_bars,
+            min_trend_pct=self.iskrel_sd_exhaustion_min_trend_pct,
+            rsi_ob=self.iskrel_sd_exhaustion_rsi_ob,
+            rsi_os=self.iskrel_sd_exhaustion_rsi_os,
+            adx_min=self.iskrel_sd_exhaustion_adx_min,
+            adx_peak_bars=self.iskrel_sd_exhaustion_adx_peak_bars,
+        )
 
     @property
     def iskrel_liq_timeframes_list(self) -> list[str]:
