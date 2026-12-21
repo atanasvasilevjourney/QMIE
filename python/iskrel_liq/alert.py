@@ -14,8 +14,9 @@ def setup_to_tvsignal(setup: LiqSetup) -> TVSignal:
     elif not setup.tema_grade:
         grade = Grade.A
     bar_ms = int(setup.bar_ts.value // 1_000_000)
+    tag = "Iskrel-LiqCh" if setup.pool_kind == "channel_breakout_liq" else "Iskrel-Liq"
     return TVSignal(
-        strategy=f"Iskrel-Liq-{setup.timeframe}",
+        strategy=f"{tag}-{setup.timeframe}",
         event=EventType.ENTRY,
         symbol=setup.symbol,
         asset_class=AssetClass.CRYPTO,

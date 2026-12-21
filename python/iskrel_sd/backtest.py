@@ -8,10 +8,8 @@ from typing import Optional
 import pandas as pd
 
 from backtest.runner import WARMUP_BARS, _evaluate_outcome
-from iskrel_sd.scan import SDSetup, _grade_ok
-from iskrel_sd.zones import build_zones, zone_for_bar
-from scanner.indicators import atr as atr_series
-from scanner.signal_engine import compute_signal
+from iskrel_sd.exhaustion import ExhaustionConfig
+from iskrel_sd.scan import SDSetup, scan_sd_setup
 
 logger = logging.getLogger(__name__)
 
@@ -48,84 +46,33 @@ def sd_setup_at_bar(
     min_adx: float = 0.0,
     sl_atr_pad: float = 0.3,
     tp_rr: float = 2.0,
+    lane: str = "exhaustion",
+    require_exhaustion: bool = False,
+    exhaustion_cfg: ExhaustionConfig | None = None,
 ) -> Optional[SDSetup]:
     if bar_i < 100 or bar_i >= len(df):
         return None
-    closed = df.iloc[: bar_i + 1]
-    bar = closed.iloc[-1]
-    bar_ts = closed.index[-1]
-    atr_s = atr_series(closed, 14)
-    atr_now = float(atr_s.iloc[-1])
-    if atr_now <= 0:
+    end = min(bar_i + 2, len(df))
+    window = df.iloc[:end]
+    if len(window) < 2:
         return None
-
-    zones = build_zones(closed)
-    z = zone_for_bar(
-        float(bar["low"]),
-        float(bar["high"]),
-        float(bar["close"]),
-        zones,
-        atr_now,
-    )
-    if z is None:
-        return None
-
-    side = "BUY" if z.kind == "demand" else "SELL"
-    price = float(bar["close"])
-    if side == "BUY":
-        sl = z.bottom - sl_atr_pad * atr_now
-        risk = price - sl
-        tp = price + tp_rr * risk if risk > 0 else price + tp_rr * atr_now
-    else:
-        sl = z.top + sl_atr_pad * atr_now
-        risk = sl - price
-        tp = price - tp_rr * risk if risk > 0 else price - tp_rr * atr_now
-
-    tema = None
-    slice_base = closed.iloc[max(0, len(closed) - WINDOW) :]
-    need_tema = require_tema or min_adx > 0
-    if need_tema and len(slice_base) >= 220:
-        bar_ts_cut = closed.index[-1]
-        htf_slice = None
-        if htf_df is not None and len(htf_df) >= 10:
-            htf_slice = htf_df.loc[:bar_ts_cut].iloc[-WINDOW:]
-        daily_slice = None
-        if daily_df is not None and len(daily_df) >= 200:
-            daily_slice = daily_df.loc[:bar_ts_cut]
-        tema = compute_signal(
-            slice_base,
-            symbol=symbol,
-            timeframe=timeframe,
-            htf_df=htf_slice,
-            daily_df=daily_slice,
-        )
-
-    grade_s: str | None = None
-    score_f: float | None = None
-    if tema is not None:
-        grade_s = str(tema.grade)
-        score_f = float(tema.score)
-
-    if require_tema:
-        if tema is None or tema.side != side:
-            return None
-        if not _grade_ok(grade_s or "REJECT", min_tema_grade):
-            return None
-        if min_adx > 0 and float(tema.adx_value) < min_adx:
-            return None
-
-    return SDSetup(
+    bar_ts = df.index[bar_i]
+    htf_slice = htf_df.loc[:bar_ts] if htf_df is not None and len(htf_df) else None
+    daily_slice = daily_df.loc[:bar_ts] if daily_df is not None and len(daily_df) else None
+    return scan_sd_setup(
+        window,
         symbol=symbol,
-        timeframe=timeframe.lower(),
-        side=side,
-        zone=z,
-        signal_price=price,
-        stop_loss=round(sl, 8),
-        take_profit=round(tp, 8),
-        bar_ts=bar_ts,
-        tema_grade=grade_s,
-        tema_score=score_f,
-        reason="backtest",
+        timeframe=timeframe,
+        htf_df=htf_slice,
+        daily_df=daily_slice,
+        require_tema=require_tema,
+        min_tema_grade=min_tema_grade,
+        min_adx=min_adx,
+        sl_atr_pad=sl_atr_pad,
+        tp_rr=tp_rr,
+        lane=lane,
+        require_exhaustion=require_exhaustion,
+        exhaustion_cfg=exhaustion_cfg,
     )
 
 
@@ -140,6 +87,9 @@ def run_sd_backtest(
     min_tema_grade: str = "A",
     min_adx: float = 0.0,
     tp_rr: float = 2.0,
+    lane: str = "exhaustion",
+    require_exhaustion: bool = False,
+    exhaustion_cfg: ExhaustionConfig | None = None,
     max_lookahead: int = 100,
 ) -> list[SDBacktestRow]:
     rows: list[SDBacktestRow] = []
@@ -156,6 +106,9 @@ def run_sd_backtest(
             min_tema_grade=min_tema_grade,
             min_adx=min_adx,
             tp_rr=tp_rr,
+            lane=lane,
+            require_exhaustion=require_exhaustion,
+            exhaustion_cfg=exhaustion_cfg,
         )
         if setup is None:
             continue

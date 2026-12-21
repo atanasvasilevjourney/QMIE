@@ -258,19 +258,26 @@ class SignalDispatcher:
         )
         return True
 
-    async def _fan_out(self, notify_sig: TVSignal, sig_id: int) -> None:
-        enabled = [n for n in self.notifiers if n.enabled]
-        if not enabled:
+    async def _fan_out(self, sig: TVSignal, sig_id: int = 0) -> None:
+        targets: list[Notifier] = []
+        for n in self.notifiers:
+            if not n.enabled:
+                continue
+            accepts = getattr(n, "accepts_signal", None)
+            if accepts is not None and not accepts(sig):
+                continue
+            targets.append(n)
+        if not targets:
             return
         results = await asyncio.gather(
-            *(n.send_signal(notify_sig, None) for n in enabled),
+            *(n.send_signal(sig, None) for n in targets),
             return_exceptions=True,
         )
-        for n, res in zip(enabled, results):
+        for n, res in zip(targets, results):
             if isinstance(res, Exception):
                 logger.error("[%s] notify failed: %s", n.name, res)
                 continue
-            if isinstance(res, DiscordDelivery) and sig_id:
+            if isinstance(res, DiscordDelivery) and sig_id and self.db is not None:
                 try:
                     await self.db.update_signal_discord_delivery(
                         sig_id,

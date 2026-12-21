@@ -41,6 +41,25 @@ Walk-forward split **2025-01-01**; wick-pool TP (variable R). Add `--require-tem
 
 Dec 2026 rerun (BTC+ETH **4h**, no TEMA): OOS **~71%** wins but **E[R] −0.05R**, PF **~0.83** — many small-R wins vs full −1R losses. Tune impulse / `min_touches` or require TEMA before sizing real risk.
 
+## Channel breakout → structure liquidity (LTC-style)
+
+When **`ISKREL_LIQ_CHANNEL_ENABLED=true`** (default), the same Iskrel pass also checks:
+
+1. **Donchian channel breakout** (tight box optional via compression filter)
+2. **HL structure**: after the reference swing high, price did **not** make a lower low than the low before that high
+3. **TP** = that **swing high** (sell-side liquidity), min **1R** by default (`ISKREL_LIQ_CHANNEL_MIN_TP_RR`)
+
+Discord tag: **`Iskrel-LiqCh-{tf}`** (e.g. 15m LTCUSDT). Works on any symbol in the scanner universe including **LTCUSDT**.
+
+## 15m quality: MTF EMA200 filter
+
+On timeframes listed in **`ISKREL_LIQ_MTF_EMA_APPLY_TIMEFRAMES`** (default **`15m`** only), both sweep and channel setups are dropped unless **every** TF in **`ISKREL_LIQ_MTF_EMA_CHECK_TFS`** (default **`15m,1h,4h`**) has the **last closed bar**:
+
+- **Long**: `close > EMA200`
+- **Short**: `close < EMA200`
+
+Uses Pine-compatible `scanner.indicators.ema`. Higher TFs (e.g. add **`1d`**) tighten the book further. **`1h` / `4h` / `1d` Iskrel passes are unchanged** unless you add them to `APPLY_TIMEFRAMES`.
+
 ## TradingView
 
 Add `pine/iskrel_liquidity.pine` to your chart (same defaults as server). Boxes ≈ equal pools; triangles = sweep signals. Server uses causal pivot confirmation; TV may label one bar earlier on the last bar — use **closed bar** for decisions.

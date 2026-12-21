@@ -87,6 +87,8 @@ class DiscordNotifier(Notifier):
         avatar_url: str = "",
         timeout: float = 5.0,
         capture_delivery: bool = True,
+        notifier_name: str | None = None,
+        accepts_signal=None,
     ):
         self.webhook_url = webhook_url
         self.username = username
@@ -94,6 +96,14 @@ class DiscordNotifier(Notifier):
         self.timeout = timeout
         self.capture_delivery = capture_delivery
         self._session: aiohttp.ClientSession | None = None
+        if notifier_name:
+            self.name = notifier_name
+        self._accepts_signal = accepts_signal
+
+    def accepts_signal(self, sig: TVSignal) -> bool:
+        if self._accepts_signal is None:
+            return True
+        return bool(self._accepts_signal(sig))
 
     def _webhook_execute_url(self, *, wait: bool) -> str:
         base = self.webhook_url.rstrip("/")

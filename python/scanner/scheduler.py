@@ -105,10 +105,13 @@ class ScannerScheduler:
         iskrel_sd_enabled: bool = False,
         iskrel_sd_notify: bool = True,
         iskrel_sd_timeframes: list[str] | None = None,
-        iskrel_sd_require_tema: bool = True,
+        iskrel_sd_lane: str = "exhaustion",
+        iskrel_sd_require_exhaustion: bool = True,
+        iskrel_sd_require_tema: bool = False,
         iskrel_sd_min_grade: str = "A",
         iskrel_sd_kline_limit: int = 350,
         iskrel_sd_tp_rr: float = 2.0,
+        iskrel_sd_exhaustion_cfg: object | None = None,
         iskrel_liq_enabled: bool = False,
         iskrel_liq_notify: bool = True,
         iskrel_liq_timeframes: list[str] | None = None,
@@ -120,6 +123,18 @@ class ScannerScheduler:
         iskrel_liq_penetration_atr: float = 0.12,
         iskrel_liq_impulse_range_atr: float = 0.85,
         iskrel_liq_min_wick_pct: float = 0.30,
+        iskrel_liq_channel_enabled: bool = True,
+        iskrel_liq_channel_min_tp_rr: float = 1.0,
+        iskrel_liq_channel_compression: bool = True,
+        iskrel_liq_channel_max_width_atr: float = 2.5,
+        iskrel_liq_channel_structure_lookback: int = 96,
+        iskrel_liq_mtf_ema_enabled: bool = True,
+        iskrel_liq_mtf_ema_len: int = 200,
+        iskrel_liq_mtf_ema_apply_timeframes: list[str] | None = None,
+        iskrel_liq_mtf_ema_check_tfs: list[str] | None = None,
+        setup_trend_filter_enabled: bool = True,
+        setup_trend_filter_tf: str = "15m",
+        setup_trend_filter_ema_len: int = 200,
         rule_engine_enabled: bool = False,
         rule_engine_notify: bool = False,
         rule_engine_cfg: object | None = None,
@@ -193,10 +208,13 @@ class ScannerScheduler:
         self.iskrel_sd_enabled = iskrel_sd_enabled
         self.iskrel_sd_notify = iskrel_sd_notify
         self.iskrel_sd_timeframes = [t.lower() for t in (iskrel_sd_timeframes or ["4h"])]
+        self.iskrel_sd_lane = (iskrel_sd_lane or "exhaustion").lower()
+        self.iskrel_sd_require_exhaustion = iskrel_sd_require_exhaustion
         self.iskrel_sd_require_tema = iskrel_sd_require_tema
         self.iskrel_sd_min_grade = iskrel_sd_min_grade
         self.iskrel_sd_kline_limit = max(120, iskrel_sd_kline_limit)
         self.iskrel_sd_tp_rr = iskrel_sd_tp_rr
+        self.iskrel_sd_exhaustion_cfg = iskrel_sd_exhaustion_cfg
         self._last_iskrel_sd_seen: dict[str, int] = {}
         self.last_iskrel_sd: list[dict] = []
 
@@ -211,8 +229,25 @@ class ScannerScheduler:
         self.iskrel_liq_penetration_atr = iskrel_liq_penetration_atr
         self.iskrel_liq_impulse_range_atr = iskrel_liq_impulse_range_atr
         self.iskrel_liq_min_wick_pct = iskrel_liq_min_wick_pct
+        self.iskrel_liq_channel_enabled = iskrel_liq_channel_enabled
+        self.iskrel_liq_channel_min_tp_rr = iskrel_liq_channel_min_tp_rr
+        self.iskrel_liq_channel_compression = iskrel_liq_channel_compression
+        self.iskrel_liq_channel_max_width_atr = iskrel_liq_channel_max_width_atr
+        self.iskrel_liq_channel_structure_lookback = iskrel_liq_channel_structure_lookback
+        self.iskrel_liq_mtf_ema_enabled = iskrel_liq_mtf_ema_enabled
+        self.iskrel_liq_mtf_ema_len = max(20, int(iskrel_liq_mtf_ema_len))
+        self.iskrel_liq_mtf_ema_apply_timeframes = [
+            t.lower() for t in (iskrel_liq_mtf_ema_apply_timeframes or ["15m"])
+        ]
+        self.iskrel_liq_mtf_ema_check_tfs = [
+            t.lower() for t in (iskrel_liq_mtf_ema_check_tfs or ["15m", "1h", "4h"])
+        ]
         self._last_iskrel_liq_seen: dict[str, int] = {}
         self.last_iskrel_liq: list[dict] = []
+
+        self.setup_trend_filter_enabled = setup_trend_filter_enabled
+        self.setup_trend_filter_tf = (setup_trend_filter_tf or "15m").lower()
+        self.setup_trend_filter_ema_len = max(10, int(setup_trend_filter_ema_len))
 
         self.rule_engine_enabled = rule_engine_enabled and rule_engine_cfg is not None
         self.rule_engine_notify = rule_engine_notify
@@ -697,6 +732,45 @@ class ScannerScheduler:
             len(panels), len(board), alerts,
         )
 
+    async def _setup_trend_filter_allows(
+        self,
+        sym: str,
+        side: str,
+        scan_tf: str,
+        scan_df: Any,
+    ) -> bool:
+        """15m 200 EMA gate for channel / Iskrel lanes only (not TEMA)."""
+        if not self.setup_trend_filter_enabled:
+            return True
+        from setup_trend_filter import passes_setup_trend_filter
+
+        filt_tf = self.setup_trend_filter_tf
+        ema_len = self.setup_trend_filter_ema_len
+        df = scan_df
+        if scan_tf.lower() != filt_tf:
+            try:
+                limit = max(250, ema_len + 10)
+                df = await self.client.fetch_klines(sym, filt_tf, limit=limit)
+            except Exception:
+                logger.warning(
+                    "setup trend filter klines failed %s %s", sym, filt_tf,
+                )
+                return False
+        if df is None:
+            return False
+        ok = passes_setup_trend_filter(df, side=side, ema_len=ema_len)
+        if not ok:
+            logger.debug(
+                "setup trend filter blocked %s %s (need %s vs %s EMA%d on %s)",
+                sym,
+                side,
+                "close below" if (side or "").upper() == "SELL" else "close above",
+                filt_tf,
+                ema_len,
+                filt_tf,
+            )
+        return ok
+
     async def _channel_pass(self, tf: str) -> None:
         """Donchian + ATR channel scan on one timeframe; closed bar only."""
         from channel.alert import setup_to_tvsignal
@@ -724,6 +798,15 @@ class ScannerScheduler:
                         modes=self.channel_modes,
                         drop_forming=True,
                     )
+                    if setup is None:
+                        return None
+                    side_s = (
+                        setup.side.value
+                        if isinstance(setup.side, Side)
+                        else str(setup.side)
+                    )
+                    if not await self._setup_trend_filter_allows(sym, side_s, tf, df):
+                        return None
                     return setup
                 except Exception as exc:
                     logger.warning("channel scan %s %s: %s", sym, tf, exc)
@@ -797,17 +880,27 @@ class ScannerScheduler:
                             daily_df = await self.client.fetch_klines(sym, "1d", limit=250)
                         except Exception:
                             daily_df = None
-                    return scan_sd_setup(
+                    setup = scan_sd_setup(
                         df,
                         symbol=sym,
                         timeframe=tf,
                         htf_df=htf_df,
                         daily_df=daily_df,
+                        lane=self.iskrel_sd_lane,
+                        require_exhaustion=self.iskrel_sd_require_exhaustion,
+                        exhaustion_cfg=self.iskrel_sd_exhaustion_cfg,
                         require_tema=self.iskrel_sd_require_tema,
                         min_tema_grade=self.iskrel_sd_min_grade,
-                        min_adx=self.sig_min_adx,
+                        min_adx=self.sig_min_adx if self.iskrel_sd_require_tema else 0.0,
                         tp_rr=self.iskrel_sd_tp_rr,
                     )
+                    if setup is None:
+                        return None
+                    if not await self._setup_trend_filter_allows(
+                        sym, setup.side, tf, df
+                    ):
+                        return None
+                    return setup
                 except Exception as exc:
                     logger.warning("iskrel_sd %s %s: %s", sym, tf, exc)
                     return None
@@ -829,6 +922,10 @@ class ScannerScheduler:
                     "stop_loss": setup.stop_loss,
                     "take_profit": setup.take_profit,
                     "tema_grade": setup.tema_grade,
+                    "lane": setup.lane,
+                    "rsi": setup.rsi_value,
+                    "adx": setup.adx_value,
+                    "exhaustion": setup.exhaustion_summary,
                     "bar_time": setup.bar_ts.isoformat(),
                     "reason": setup.reason,
                 }
@@ -854,24 +951,37 @@ class ScannerScheduler:
             alerts,
         )
 
+    def _iskrel_liq_mtf_ema_applies(self, tf: str) -> bool:
+        return (
+            self.iskrel_liq_mtf_ema_enabled
+            and tf.lower() in self.iskrel_liq_mtf_ema_apply_timeframes
+            and bool(self.iskrel_liq_mtf_ema_check_tfs)
+        )
+
     async def _iskrel_liq_pass(self, tf: str) -> None:
         from iskrel_liq.alert import setup_to_tvsignal
-        from iskrel_liq.scan import scan_liq_setup
+        from iskrel_liq.channel_breakout import scan_channel_liq_setup
+        from iskrel_liq.mtf_ema import mtf_ema200_aligned, mtf_ema_label
+        from iskrel_liq.scan import LiqSetup, scan_liq_setup
 
         symbols = await self.universe.get()
         if not symbols:
             return
         htf = self.htf_map.get(tf)
-        limit = self.iskrel_liq_kline_limit
+        limit = max(self.iskrel_liq_kline_limit, self.iskrel_liq_mtf_ema_len + 80)
+        mtf_gate = self._iskrel_liq_mtf_ema_applies(tf)
+        mtf_label = mtf_ema_label(
+            self.iskrel_liq_mtf_ema_check_tfs, self.iskrel_liq_mtf_ema_len
+        )
         rows: list[dict] = []
         alerts = 0
 
-        async def one(sym: str):
+        async def one(sym: str) -> list[LiqSetup]:
             async with self.sem:
                 try:
                     df = await self.client.fetch_klines(sym, tf, limit=limit)
                     if df is None or len(df) < 120:
-                        return None
+                        return []
                     htf_df = None
                     daily_df = None
                     if htf:
@@ -886,7 +996,31 @@ class ScannerScheduler:
                             daily_df = await self.client.fetch_klines(sym, "1d", limit=250)
                         except Exception:
                             daily_df = None
-                    return scan_liq_setup(
+                    mtf_frames: dict[str, object] = {tf.lower(): df}
+                    if mtf_gate:
+
+                        async def _mtf_frame(mtf: str):
+                            mtf = mtf.lower()
+                            if mtf in mtf_frames:
+                                return mtf_frames[mtf]
+                            if mtf == tf.lower():
+                                mtf_frames[mtf] = df
+                                return df
+                            if htf and mtf == htf.lower() and htf_df is not None:
+                                mtf_frames[mtf] = htf_df
+                                return htf_df
+                            if mtf == "1d" and daily_df is not None:
+                                mtf_frames[mtf] = daily_df
+                                return daily_df
+                            extra = await self.client.fetch_klines(sym, mtf, limit=limit)
+                            mtf_frames[mtf] = extra
+                            return extra
+
+                        for mtf in self.iskrel_liq_mtf_ema_check_tfs:
+                            await _mtf_frame(mtf)
+
+                    out: list[LiqSetup] = []
+                    sweep = scan_liq_setup(
                         df,
                         symbol=sym,
                         timeframe=tf,
@@ -901,41 +1035,80 @@ class ScannerScheduler:
                         impulse_range_atr=self.iskrel_liq_impulse_range_atr,
                         min_wick_pct=self.iskrel_liq_min_wick_pct,
                     )
+                    if sweep is not None:
+                        if await self._setup_trend_filter_allows(
+                            sym, sweep.side, tf, df
+                        ):
+                            out.append(sweep)
+                    if (
+                        self.iskrel_liq_channel_enabled
+                        and self.channel_cfg is not None
+                    ):
+                        ch = scan_channel_liq_setup(
+                            df,
+                            symbol=sym,
+                            timeframe=tf,
+                            cfg=self.channel_cfg,
+                            min_tp_rr=self.iskrel_liq_channel_min_tp_rr,
+                            structure_lookback=self.iskrel_liq_channel_structure_lookback,
+                            require_compression=self.iskrel_liq_channel_compression,
+                            max_width_atr=self.iskrel_liq_channel_max_width_atr,
+                        )
+                        if ch is not None and await self._setup_trend_filter_allows(
+                            sym, ch.side, tf, df
+                        ):
+                            out.append(ch)
+                    if mtf_gate and out:
+                        kept: list[LiqSetup] = []
+                        for setup in out:
+                            if mtf_ema200_aligned(
+                                setup.side,
+                                mtf_frames,  # type: ignore[arg-type]
+                                self.iskrel_liq_mtf_ema_check_tfs,
+                                ema_len=self.iskrel_liq_mtf_ema_len,
+                            ):
+                                tag = f" · {mtf_label}"
+                                if tag not in setup.reason:
+                                    setup.reason = setup.reason.rstrip() + tag
+                                kept.append(setup)
+                        out = kept
+                    return out
                 except Exception as exc:
                     logger.warning("iskrel_liq %s %s: %s", sym, tf, exc)
-                    return None
+                    return []
 
         gathered = await asyncio.gather(*(one(s) for s in symbols))
-        for setup in gathered:
-            if setup is None:
-                continue
-            rows.append(
-                {
-                    "symbol": setup.symbol,
-                    "timeframe": setup.timeframe,
-                    "side": setup.side,
-                    "pool_kind": setup.pool_kind,
-                    "pool_level": setup.pool_level,
-                    "pool_touches": setup.pool_touches,
-                    "price": setup.signal_price,
-                    "stop_loss": setup.stop_loss,
-                    "take_profit": setup.take_profit,
-                    "sweep_low": setup.sweep_low,
-                    "sweep_high": setup.sweep_high,
-                    "tema_grade": setup.tema_grade,
-                    "bar_time": setup.bar_ts.isoformat(),
-                    "reason": setup.reason,
-                }
-            )
-            if self.iskrel_liq_notify:
-                sig = setup_to_tvsignal(setup)
-                try:
-                    if await self.dispatcher.dispatch_inbound(sig):
-                        alerts += 1
-                        self.stats["alerts_dispatched"] += 1
-                        self.stats["iskrel_liq_alerts"] += 1
-                except Exception:
-                    logger.exception("iskrel_liq dispatch failed %s", setup.symbol)
+        for batch in gathered:
+            for setup in batch:
+                if setup is None:
+                    continue
+                rows.append(
+                    {
+                        "symbol": setup.symbol,
+                        "timeframe": setup.timeframe,
+                        "side": setup.side,
+                        "pool_kind": setup.pool_kind,
+                        "pool_level": setup.pool_level,
+                        "pool_touches": setup.pool_touches,
+                        "price": setup.signal_price,
+                        "stop_loss": setup.stop_loss,
+                        "take_profit": setup.take_profit,
+                        "sweep_low": setup.sweep_low,
+                        "sweep_high": setup.sweep_high,
+                        "tema_grade": setup.tema_grade,
+                        "bar_time": setup.bar_ts.isoformat(),
+                        "reason": setup.reason,
+                    }
+                )
+                if self.iskrel_liq_notify:
+                    sig = setup_to_tvsignal(setup)
+                    try:
+                        if await self.dispatcher.dispatch_inbound(sig):
+                            alerts += 1
+                            self.stats["alerts_dispatched"] += 1
+                            self.stats["iskrel_liq_alerts"] += 1
+                    except Exception:
+                        logger.exception("iskrel_liq dispatch failed %s", setup.symbol)
 
         self.last_iskrel_liq = sorted(rows, key=lambda r: (r["timeframe"], r["symbol"]))
         self.stats["iskrel_liq_passes"] += 1

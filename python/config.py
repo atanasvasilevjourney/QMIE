@@ -45,9 +45,21 @@ class Settings(BaseSettings):
 
     # ─── Notifiers ───────────────────────────────────────────────────────
     discord_webhook_url:    Optional[str] = None
+    # Optional: tema=https://...,daily=https://... (bucket or exact strategy id)
+    discord_webhook_routes: str = ""
+    # Copy any trade alert whose symbol is on FTMO Crypto CFD list (all strategies).
+    discord_webhook_ftmo_mirror: Optional[str] = None
+    discord_ftmo_mirror_enabled: bool = True
+    discord_ftmo_mirror_paper_exits: bool = False
     discord_username:       str = "QMIE"
     discord_avatar_url:     str = ""
     discord_enabled:        bool = True
+    discord_sd_webhook_url: Optional[str] = None
+    discord_sd_username:    str = "Iskrel-SD"
+    discord_sd_enabled:     bool = True
+
+    ftmo_symbols_api_url: str = "https://ftmo.com/wp-json/ftmo/symbols"
+    ftmo_symbols_ttl_sec: int = 86_400
 
     telegram_bot_token:     Optional[str] = None
     telegram_chat_id:       Optional[str] = None
@@ -118,6 +130,12 @@ class Settings(BaseSettings):
     # Reply on the original Discord entry alert when paper or manual journal closes.
     paper_notify_exits:  bool = False
 
+    # ─── Setup lanes trend filter (channel + Iskrel S/D + liq; not TEMA) ─
+    # No 15m short above 15m 200 EMA; no 15m long below (symmetric).
+    setup_trend_filter_enabled: bool = True
+    setup_trend_filter_tf: str = "15m"
+    setup_trend_filter_ema_len: int = 200
+
     # ─── Ranked asset allocation (which alerts to take, suggested size) ─
     alloc_mode:        str = "ranked"   # ranked | all | rotation
     alloc_top_long:    int = 3
@@ -170,14 +188,22 @@ class Settings(BaseSettings):
     channel_modes: str = "breakout,mean_reversion"
     channel_kline_limit: int = 300
 
-    # ─── Iskrel supply/demand + FTMO swing alerts (4h default; not TEMA score) ─
+    # ─── Iskrel supply/demand (multi-TF; exhaustion lane default; not TEMA scanner) ─
     iskrel_sd_enabled: bool = True
     iskrel_sd_notify: bool = True
-    iskrel_sd_timeframes: str = "4h"
-    iskrel_sd_require_tema: bool = True
+    iskrel_sd_timeframes: str = "15m,1h,4h,1d"
+    iskrel_sd_lane: str = "exhaustion"  # exhaustion | ftmo
+    iskrel_sd_require_exhaustion: bool = True
+    iskrel_sd_require_tema: bool = False
     iskrel_sd_min_grade: str = "A"
     iskrel_sd_kline_limit: int = 350
     iskrel_sd_tp_rr: float = 2.0
+    iskrel_sd_exhaustion_trend_bars: int = 12
+    iskrel_sd_exhaustion_min_trend_pct: float = 0.003
+    iskrel_sd_exhaustion_rsi_ob: float = 65.0
+    iskrel_sd_exhaustion_rsi_os: float = 35.0
+    iskrel_sd_exhaustion_adx_min: float = 18.0
+    iskrel_sd_exhaustion_adx_peak_bars: int = 8
 
     # ─── Iskrel liquidity sweeps (equal highs/lows, wick targets) ─────────
     iskrel_liq_enabled: bool = True
@@ -191,6 +217,16 @@ class Settings(BaseSettings):
     iskrel_liq_penetration_atr: float = 0.12
     iskrel_liq_impulse_range_atr: float = 0.85
     iskrel_liq_min_wick_pct: float = 0.30
+    iskrel_liq_channel_enabled: bool = True
+    iskrel_liq_channel_min_tp_rr: float = 1.0
+    iskrel_liq_channel_compression: bool = True
+    iskrel_liq_channel_max_width_atr: float = 2.5
+    iskrel_liq_channel_structure_lookback: int = 96
+    # 15m quality: require close vs EMA200 on chart + HTF bars (signal-only).
+    iskrel_liq_mtf_ema_enabled: bool = True
+    iskrel_liq_mtf_ema_len: int = 200
+    iskrel_liq_mtf_ema_apply_timeframes: str = "15m"
+    iskrel_liq_mtf_ema_check_tfs: str = "15m,1h,4h"
 
     # ─── LeveriScan-style 30m tape (leaderboard + CryptoGainers watch) ───
     levier_scan_enabled: bool = False
@@ -215,6 +251,12 @@ class Settings(BaseSettings):
         return [ip.strip() for ip in self.webhook_allow_ips.split(",") if ip.strip()]
 
     @property
+    def discord_webhook_routes_map(self) -> dict[str, str]:
+        from notifiers.discord_routing import parse_discord_webhook_routes
+
+        return parse_discord_webhook_routes(self.discord_webhook_routes)
+
+    @property
     def symbols_static(self) -> list[str]:
         return [s.strip().upper() for s in self.scan_symbols.split(",") if s.strip()]
 
@@ -235,8 +277,37 @@ class Settings(BaseSettings):
         return [t.strip().lower() for t in self.iskrel_sd_timeframes.split(",") if t.strip()]
 
     @property
+    def iskrel_sd_exhaustion_config(self):
+        from iskrel_sd.exhaustion import ExhaustionConfig
+
+        return ExhaustionConfig(
+            trend_bars=self.iskrel_sd_exhaustion_trend_bars,
+            min_trend_pct=self.iskrel_sd_exhaustion_min_trend_pct,
+            rsi_ob=self.iskrel_sd_exhaustion_rsi_ob,
+            rsi_os=self.iskrel_sd_exhaustion_rsi_os,
+            adx_min=self.iskrel_sd_exhaustion_adx_min,
+            adx_peak_bars=self.iskrel_sd_exhaustion_adx_peak_bars,
+        )
+
+    @property
     def iskrel_liq_timeframes_list(self) -> list[str]:
         return [t.strip().lower() for t in self.iskrel_liq_timeframes.split(",") if t.strip()]
+
+    @property
+    def iskrel_liq_mtf_ema_apply_timeframes_list(self) -> list[str]:
+        return [
+            t.strip().lower()
+            for t in self.iskrel_liq_mtf_ema_apply_timeframes.split(",")
+            if t.strip()
+        ]
+
+    @property
+    def iskrel_liq_mtf_ema_check_tfs_list(self) -> list[str]:
+        return [
+            t.strip().lower()
+            for t in self.iskrel_liq_mtf_ema_check_tfs.split(",")
+            if t.strip()
+        ]
 
     @property
     def htf_map(self) -> dict[str, str]:

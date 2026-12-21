@@ -13,7 +13,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-ENGINES = ("tema", "channel", "rule", "overlay", "coil")
+ENGINES = ("tema", "channel", "envelope", "rule", "overlay", "coil")
 
 
 def _run_tema(rest: list[str]) -> int:
@@ -26,6 +26,12 @@ def _run_channel(rest: list[str]) -> int:
     from backtest import channel_run
 
     return channel_run.main(rest)
+
+
+def _run_envelope(rest: list[str]) -> int:
+    from backtest import envelope_run
+
+    return envelope_run.main(rest)
 
 
 def _run_rule(rest: list[str]) -> int:
@@ -54,6 +60,7 @@ def _cmd_list(_: argparse.Namespace) -> int:
         print(f"  {name}")
     print("\nTEMA:     frozen 7-component scanner (backtest.run)")
     print("Channel:  Donchian breakout/MR (channel_run)")
+    print("Envelope: Keltner band MR 50%% mid / runner (envelope_run)")
     print("Rule:     terminal rule walk-forward (rule_engine.backtest)")
     print("Overlay:  KovaView gates on TEMA slice (overlay_run)")
     print("Coil:     radar coil + TEMA book sim (coil_tema_book)")
@@ -78,6 +85,7 @@ def main(argv: list[str] | None = None) -> int:
     dispatch = {
         "tema": _run_tema,
         "channel": _run_channel,
+        "envelope": _run_envelope,
         "rule": _run_rule,
         "overlay": _run_overlay,
         "coil": _run_coil,
