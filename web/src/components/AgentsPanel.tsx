@@ -237,10 +237,15 @@ function AnalysisBlock({ card }: { card: AnalysisCard }) {
 }
 
 function CheckLine({ item }: { item: ChecklistItem }) {
+  const infoOnly = item.id === 'range_confluence'
   return (
     <div className="flex flex-wrap gap-2 font-mono text-sm">
-      <span className={item.passed ? 'text-lime' : item.required ? 'text-magenta' : 'text-amber'}>
-        {item.passed ? 'PASS' : item.required ? 'FAIL' : 'INFO'}
+      <span
+        className={
+          infoOnly ? 'text-cyan' : item.passed ? 'text-lime' : item.required ? 'text-magenta' : 'text-amber'
+        }
+      >
+        {infoOnly ? 'BRIEF' : item.passed ? 'PASS' : item.required ? 'FAIL' : 'INFO'}
       </span>
       <span className="text-muted">{item.id}</span>
       <span className="text-muted">{item.detail}</span>

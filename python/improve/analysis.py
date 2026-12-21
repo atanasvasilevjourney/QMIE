@@ -17,7 +17,13 @@ from typing import Any, Optional
 import aiohttp
 from aiohttp import ClientTimeout
 
-from improve.checklist import atr_pct_of, evaluate_native, flatten_signal, radar_color_for
+from improve.checklist import (
+    atr_pct_of,
+    evaluate_native,
+    flatten_signal,
+    radar_color_for,
+    range_confluence_brief,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +37,8 @@ Hard rules:
   walls, expected-move options tape, or news.
 - Levels in facts.levels are already the scanner's ATR stop / 1R / TP.
   Quote those prices; do not invent new ones.
+- facts.range_confluence is informational (TP×ADR vs daily range). Mention
+  in one short phrase if present; never use it to change status or skip.
 - If facts.checklist.verdict is SKIP, status must be MIXED and take must
   say skip.
 - 4h A/A+ is the measured book; 1h is a drag. Mention TF if it is 1h.
@@ -167,6 +175,12 @@ def template_take(flat: dict[str, Any], checklist_verdict: str, levels: list[Lev
             f"from {cur} toward {inv} to enter, tight stop past {inv}. "
             f"Partial at {t1}.{t2_bit} Manual only."
         )
+    conf = range_confluence_brief(flat)
+    conf_bit = f" {conf}." if conf else ""
+    if side == "SELL":
+        take = take.replace(" Manual only.", f"{conf_bit} Manual only.")
+    else:
+        take = take.replace(" Manual only.", f"{conf_bit} Manual only.")
     if tf in ("1h", "60"):
         counter = "1h A/A+ diluted frozen OOS (PF 1.14 vs 4h 1.61). Prefer 4h."
     else:
@@ -199,6 +213,7 @@ def facts_payload(
         "adr_pct": _f(flat.get("adr_pct")),
         "tp_adr": _f(flat.get("tp_adr")),
         "sl_adr": _f(flat.get("sl_adr")),
+        "range_confluence": range_confluence_brief(flat),
         "htf": _s(flat.get("htf")),
         "daily_trend": _s(flat.get("daily_trend")),
         "funding_rate": _f(flat.get("funding_rate")),
