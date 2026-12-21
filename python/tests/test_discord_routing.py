@@ -44,6 +44,14 @@ def test_route_bucket_tema_and_daily():
         == "channel"
     )
     assert discord_route_bucket(_sig(strategy="RULE-momentum_4h")) == "rules"
+    assert (
+        discord_route_bucket(_sig(strategy="Iskrel-Liq-15m"))
+        == "iskrel_liq"
+    )
+    assert (
+        discord_route_bucket(_sig(strategy="Iskrel-LiqCh-15m"))
+        == "iskrel_liq"
+    )
 
 
 def test_routed_notifier_prefers_exact_strategy():

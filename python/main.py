@@ -69,7 +69,11 @@ from models import Grade, JournalClose, JournalCreate, TVSignal
 from notifiers import DiscordNotifier, Notifier, TelegramNotifier
 from notifiers.discord_ftmo_mirror import FtmoMirrorDiscordNotifier
 from notifiers.discord_routing import RoutedDiscordNotifier
-from notifiers.routing import discord_main_accepts, discord_sd_accepts
+from notifiers.routing import (
+    discord_liq_accepts,
+    discord_main_accepts,
+    discord_sd_accepts,
+)
 from ftmo import FtmoSymbolRegistry
 from scanner.allocator import AllocConfig
 from scanner.dispatcher import SignalDispatcher
@@ -165,6 +169,9 @@ async def lifespan(app: FastAPI):
     sd_webhook_armed = bool(
         s.discord_sd_enabled and s.discord_sd_webhook_url
     )
+    liq_webhook_armed = bool(
+        s.discord_liq_enabled and s.discord_liq_webhook_url
+    )
     if s.discord_enabled and s.discord_webhook_url:
         d_kw: dict = {
             "username": s.discord_username,
@@ -173,6 +180,8 @@ async def lifespan(app: FastAPI):
         route_map = dict(s.discord_webhook_routes_map)
         if sd_webhook_armed and s.discord_sd_webhook_url:
             route_map["iskrel_sd"] = s.discord_sd_webhook_url
+        if liq_webhook_armed and s.discord_liq_webhook_url:
+            route_map["iskrel_liq"] = s.discord_liq_webhook_url
         if route_map:
             discord_core: Notifier = RoutedDiscordNotifier(
                 default_webhook=s.discord_webhook_url,
@@ -189,9 +198,11 @@ async def lifespan(app: FastAPI):
                 **d_kw,
                 accepts_signal=(
                     lambda sig: discord_main_accepts(
-                        sig, sd_webhook_armed=sd_webhook_armed
+                        sig,
+                        sd_webhook_armed=sd_webhook_armed,
+                        liq_webhook_armed=liq_webhook_armed,
                     )
-                    if sd_webhook_armed
+                    if (sd_webhook_armed or liq_webhook_armed)
                     else None
                 ),
             )
@@ -226,6 +237,19 @@ async def lifespan(app: FastAPI):
             logger.info("Discord S/D webhook armed (Iskrel-SD lane only)")
         elif sd_webhook_armed and route_map.get("iskrel_sd"):
             logger.info("Iskrel-SD alerts routed via discord iskrel_sd bucket")
+        if liq_webhook_armed and not route_map.get("iskrel_liq"):
+            notifiers.append(
+                DiscordNotifier(
+                    webhook_url=s.discord_liq_webhook_url or "",
+                    username=s.discord_liq_username,
+                    avatar_url=s.discord_avatar_url or "",
+                    notifier_name="discord_liq",
+                    accepts_signal=discord_liq_accepts,
+                )
+            )
+            logger.info("Discord liq webhook armed (Iskrel-Liq + Iskrel-LiqCh)")
+        elif liq_webhook_armed and route_map.get("iskrel_liq"):
+            logger.info("Iskrel-Liq alerts routed via discord iskrel_liq bucket")
     if s.telegram_enabled and s.telegram_bot_token and s.telegram_chat_id:
         notifiers.append(TelegramNotifier(
             bot_token=s.telegram_bot_token,

@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     discord_sd_webhook_url: Optional[str] = None
     discord_sd_username:    str = "Iskrel-SD"
     discord_sd_enabled:     bool = True
+    discord_liq_webhook_url: Optional[str] = None
+    discord_liq_username:    str = "Iskrel-Liq"
+    discord_liq_enabled:     bool = True
 
     ftmo_symbols_api_url: str = "https://ftmo.com/wp-json/ftmo/symbols"
     ftmo_symbols_ttl_sec: int = 86_400

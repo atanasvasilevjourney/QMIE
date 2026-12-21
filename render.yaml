@@ -80,6 +80,12 @@ services:
         sync: false
       - key: DISCORD_SD_USERNAME
         value: Iskrel-SD
+      - key: DISCORD_LIQ_ENABLED
+        value: "true"
+      - key: DISCORD_LIQ_WEBHOOK_URL
+        sync: false
+      - key: DISCORD_LIQ_USERNAME
+        value: Iskrel-Liq
       - key: PAPER_ENABLED
         value: "true"
       - key: PAPER_NOTIFY_EXITS

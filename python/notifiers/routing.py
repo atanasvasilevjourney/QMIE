@@ -14,11 +14,26 @@ def is_iskrel_sd_signal(sig: TVSignal) -> bool:
     return strat.startswith("ISKREL-SD-") or strat.startswith("ISKREL_SD")
 
 
-def discord_main_accepts(sig: TVSignal, *, sd_webhook_armed: bool) -> bool:
-    if not sd_webhook_armed:
-        return True
-    return not is_iskrel_sd_signal(sig)
+def is_iskrel_liq_signal(sig: TVSignal) -> bool:
+    return (sig.strategy or "").startswith("Iskrel-Liq")
+
+
+def discord_main_accepts(
+    sig: TVSignal,
+    *,
+    sd_webhook_armed: bool,
+    liq_webhook_armed: bool = False,
+) -> bool:
+    if sd_webhook_armed and is_iskrel_sd_signal(sig):
+        return False
+    if liq_webhook_armed and is_iskrel_liq_signal(sig):
+        return False
+    return True
 
 
 def discord_sd_accepts(sig: TVSignal) -> bool:
     return is_iskrel_sd_signal(sig)
+
+
+def discord_liq_accepts(sig: TVSignal) -> bool:
+    return is_iskrel_liq_signal(sig)
