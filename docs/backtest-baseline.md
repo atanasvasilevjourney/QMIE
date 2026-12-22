@@ -7,6 +7,8 @@ the canonical table.
 **Do not retune `W_*` or EMA lengths on this sample.** The one-variable
 proposal after this run is in [`strategy/reviews/2026-08-17.md`](../strategy/reviews/2026-08-17.md).
 
+YAML strategies: [`strategy/tema-crypto-standard.yaml`](../strategy/tema-crypto-standard.yaml) · [`backtest-crypto-standard.md`](backtest-crypto-standard.md). TradFi: [`tema-tradfi.yaml`](../strategy/tema-tradfi.yaml) · [`tradfi-backtest-baseline.md`](tradfi-backtest-baseline.md). CLI: `python -m backtest.strategy_run --spec strategy/tema-crypto-standard.yaml`.
+
 ## Engine identity
 
 | Field | Value |

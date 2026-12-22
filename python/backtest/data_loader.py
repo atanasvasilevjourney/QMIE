@@ -77,6 +77,34 @@ def _download_month(symbol: str, tf: str, year: int, month: int) -> pd.DataFrame
     return df[["open", "high", "low", "close", "volume"]]
 
 
+def load_klines_merged(
+    symbol: str,
+    tf: str,
+    start: date,
+    end: date,
+    cache_dir: Path = _DEFAULT_CACHE,
+    *,
+    min_bars: int = 350,
+    fapi_fallback: bool = True,
+) -> pd.DataFrame:
+    """Vision archive first; optional REST merge when history is short."""
+    vision = load_klines(symbol, tf, start, end, cache_dir=cache_dir)
+    if not fapi_fallback or len(vision) >= min_bars:
+        return vision
+    from .fapi_klines import load_klines_fapi
+
+    rest = load_klines_fapi(symbol, tf, start, end)
+    if rest.empty:
+        return vision
+    if vision.empty:
+        return rest
+    merged = pd.concat([vision, rest])
+    merged = merged[~merged.index.duplicated(keep="first")].sort_index()
+    start_ts = pd.Timestamp(start, tz="UTC")
+    end_ts = pd.Timestamp(end, tz="UTC") + pd.Timedelta(days=1) - pd.Timedelta(milliseconds=1)
+    return merged.loc[start_ts:end_ts]
+
+
 def load_klines(
     symbol: str,
     tf: str,

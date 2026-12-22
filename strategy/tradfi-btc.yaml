@@ -1,0 +1,3 @@
+# Deprecated alias — use strategy/tema-tradfi.yaml
+alias: strategy/tema-tradfi.yaml
+cli: python -m backtest.strategy_run --spec strategy/tema-tradfi.yaml
