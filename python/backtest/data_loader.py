@@ -20,6 +20,8 @@ from pathlib import Path
 import pandas as pd
 import requests
 
+from scanner.ohlcv_resample import resample_ohlcv
+
 logger = logging.getLogger(__name__)
 
 _BASE_URL = "https://data.binance.vision/data/futures/um/monthly/klines"
@@ -175,17 +177,3 @@ def load_tf_ohlcv(
             )
             return resample_ohlcv(src, "1D"), "4h->1D"
     return df, "native"
-
-
-def resample_ohlcv(df: pd.DataFrame, rule: str) -> pd.DataFrame:
-    """
-    Resample OHLCV DataFrame to a lower frequency.
-    rule: pandas offset alias e.g. '4h', '1D'
-    """
-    return df.resample(rule, label="left", closed="left").agg({
-        "open": "first",
-        "high": "max",
-        "low": "min",
-        "close": "last",
-        "volume": "sum",
-    }).dropna()

@@ -111,6 +111,24 @@ class TestBinance:
         with pytest.raises(ValueError, match="unsupported timeframe"):
             await c.fetch_klines("BTCUSDT", "37s")
 
+    async def test_418_registers_ban_until(self):
+        c = BinanceClient(min_request_interval_sec=0)
+        ban_msg = (
+            '{"code":-1003,"msg":"Way too many requests; IP banned until '
+            '1797974274560. Please use the websocket for live updates."}'
+        )
+        fake = _FakeSession([_FakeResp(418, ban_msg)])
+
+        class _TextResp(_FakeResp):
+            async def text(self):
+                return ban_msg
+
+        fake = _FakeSession([_TextResp(418, ban_msg)])
+        with patch.object(c, "_s", AsyncMock(return_value=fake)):
+            with pytest.raises(RuntimeError, match="HTTP 418"):
+                await c.fetch_klines("BTCUSDT", "1h")
+        assert c.is_rate_limited()
+
     async def test_strips_perp_dot_p_suffix(self, kline_payload):
         c = BinanceClient()
         fake = _FakeSession([_FakeResp(200, kline_payload)])

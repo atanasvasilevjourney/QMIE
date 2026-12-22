@@ -260,7 +260,11 @@ async def lifespan(app: FastAPI):
     state.notifiers = notifiers
 
     # Exchange data client
-    client = get_client(s.scan_data_source, timeout=s.scan_data_timeout_sec)
+    client = get_client(
+        s.scan_data_source,
+        timeout=s.scan_data_timeout_sec,
+        binance_min_request_interval_sec=s.scan_binance_min_interval_sec,
+    )
     state.client = client
 
     # Universe
@@ -374,6 +378,8 @@ async def lifespan(app: FastAPI):
         ),
         loop_interval_sec=s.scan_loop_interval_sec,
         max_concurrency=s.scan_max_concurrency,
+        radar_max_concurrency=s.radar_max_concurrency,
+        radar_warmup_delay_sec=s.radar_warmup_delay_sec,
         sig_min_atr_pct=s.sig_min_atr_pct,
         sig_max_atr_pct=s.sig_max_atr_pct,
         sig_min_adx=s.sig_min_adx,
