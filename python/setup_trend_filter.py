@@ -1,8 +1,8 @@
 """
 Execution-timeframe trend gate for setup lanes (channel, Iskrel S/D, liq).
 
-Not used by the TEMA scanner. Closed-bar only: last row of the feed is
-treated as forming and dropped when len > 1.
+Not used by the TEMA scanner. Closed-bar only: drop the last row only
+when that candle is still forming.
 
 Rule:
   SELL only if close < EMA(ema_len) on filter_tf
@@ -12,15 +12,14 @@ from __future__ import annotations
 
 import pandas as pd
 
+from channel.features import closed_slice
 from scanner.indicators import ema
 
 
 def closed_frame(df: pd.DataFrame) -> pd.DataFrame:
     if df is None or df.empty:
         return df
-    if len(df) > 1:
-        return df.iloc[:-1]
-    return df
+    return closed_slice(df, drop_forming=True)
 
 
 def passes_setup_trend_filter(

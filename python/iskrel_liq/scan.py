@@ -258,7 +258,9 @@ def scan_liq_setup(
     """Last closed bar: sweep equal lows/highs, impulse candle, TP at opposing wick pool."""
     if df is None or len(df) < 120:
         return None
-    closed = df.iloc[:-1] if len(df) > 1 else df
+    from channel.features import closed_slice
+
+    closed = closed_slice(df, drop_forming=True, timeframe=timeframe)
     if len(closed) < 100:
         return None
     return liq_setup_at_bar(

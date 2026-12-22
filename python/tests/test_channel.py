@@ -39,6 +39,63 @@ def test_config_yaml_loads():
     assert loaded.features.donchian_len == 20
 
 
+def test_closed_slice_keeps_already_closed_last_bar():
+    """Live fetch_klines already drops the forming candle.
+
+    Blindly dropping the last row again evaluates the previous bar and
+    delays 15m Discord alerts by a full cycle (MRNAUSDT 2026-12-22).
+    """
+    from channel.features import closed_slice
+
+    idx = pd.date_range("2024-01-01", periods=5, freq="15min", tz="UTC")
+    df = pd.DataFrame(
+        {"open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 1.0},
+        index=idx,
+    )
+    # Last bar opened 00:00? date_range 5 bars: 00:00, 00:15, 00:30, 00:45, 01:00
+    # After 01:15 that last bar is closed.
+    now = pd.Timestamp("2024-01-01 01:15:05", tz="UTC")
+    kept = closed_slice(df, drop_forming=True, timeframe="15m", now=now)
+    assert len(kept) == 5
+    assert kept.index[-1] == idx[-1]
+
+
+def test_closed_slice_drops_still_forming_last_bar():
+    from channel.features import closed_slice
+
+    idx = pd.date_range("2024-01-01", periods=5, freq="15min", tz="UTC")
+    df = pd.DataFrame(
+        {"open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 1.0},
+        index=idx,
+    )
+    now = pd.Timestamp("2024-01-01 01:07:00", tz="UTC")  # 01:00 bar still open
+    kept = closed_slice(df, drop_forming=True, timeframe="15m", now=now)
+    assert len(kept) == 4
+    assert kept.index[-1] == idx[-2]
+
+
+def test_scan_uses_last_closed_bar_from_exchange_feed(cfg: ChannelConfig):
+    """Scheduler passes fetch_klines output (already closed-only)."""
+    n = 80
+    base = np.full(n, 100.0)
+    base[-1] = 115.0
+    base[-2] = 100.5
+    df = _ohlcv(n, base)
+    now = df.index[-1] + pd.Timedelta(hours=4, seconds=5)
+    setup = scan_symbol(
+        "BTCUSDT",
+        "4h",
+        df,
+        cfg=cfg,
+        modes=("breakout",),
+        drop_forming=True,
+        now=now,
+    )
+    assert setup is not None
+    assert setup.bar_ts == df.index[-1]
+    assert setup.side is Side.BUY
+
+
 def test_breakout_up_on_close_above_donchian(cfg: ChannelConfig):
     n = 80
     base = np.full(n, 100.0)

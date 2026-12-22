@@ -1,10 +1,55 @@
 """Causal Donchian / EMA / ATR feature frame (closed-bar, Pine-compatible indicators)."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import pandas as pd
 
 from channel.config import ChannelConfig
 from scanner.indicators import adx, atr, ema, true_range
+
+_TF_SECONDS = {
+    "1m": 60, "3m": 180, "5m": 300, "15m": 900, "15min": 900,
+    "30m": 1800, "1h": 3600, "2h": 7200, "4h": 14400,
+    "6h": 21600, "12h": 43200, "1d": 86400, "1w": 604800,
+}
+
+
+def _as_utc(ts) -> pd.Timestamp:
+    t = pd.Timestamp(ts)
+    if t.tzinfo is None:
+        return t.tz_localize("UTC")
+    return t.tz_convert("UTC")
+
+
+def _bar_seconds(df: pd.DataFrame, timeframe: str | None) -> int | None:
+    if timeframe:
+        sec = _TF_SECONDS.get(str(timeframe).strip().lower())
+        if sec:
+            return sec
+    if isinstance(df.index, pd.DatetimeIndex) and len(df.index) >= 2:
+        delta = df.index[-1] - df.index[-2]
+        sec = int(delta.total_seconds())
+        if sec > 0:
+            return sec
+    return None
+
+
+def last_bar_is_forming(
+    df: pd.DataFrame,
+    *,
+    timeframe: str | None = None,
+    now: pd.Timestamp | datetime | None = None,
+) -> bool:
+    """True when the last row is still the in-progress candle."""
+    if df is None or len(df) == 0 or not isinstance(df.index, pd.DatetimeIndex):
+        return True
+    sec = _bar_seconds(df, timeframe)
+    if not sec:
+        return True
+    last_open = _as_utc(df.index[-1])
+    now_ts = _as_utc(now if now is not None else datetime.now(timezone.utc))
+    return bool(last_open + pd.Timedelta(seconds=sec) > now_ts)
 
 
 def build_feature_frame(df: pd.DataFrame, cfg: ChannelConfig) -> pd.DataFrame:
@@ -58,8 +103,23 @@ def build_feature_frame(df: pd.DataFrame, cfg: ChannelConfig) -> pd.DataFrame:
     return out
 
 
-def closed_slice(df: pd.DataFrame, *, drop_forming: bool = True) -> pd.DataFrame:
-    """Drop the last row when it may be the in-progress candle (live REST)."""
-    if drop_forming and len(df) >= 2:
+def closed_slice(
+    df: pd.DataFrame,
+    *,
+    drop_forming: bool = True,
+    timeframe: str | None = None,
+    now: pd.Timestamp | datetime | None = None,
+) -> pd.DataFrame:
+    """Keep closed bars only.
+
+    Exchange clients already drop the live candle. Drop the last row only
+    when that row is still forming, so a closed-only feed is scored on the
+    bar that just finished.
+    """
+    if df is None:
+        return df
+    if not drop_forming or len(df) < 2:
+        return df.copy()
+    if last_bar_is_forming(df, timeframe=timeframe, now=now):
         return df.iloc[:-1].copy()
     return df.copy()

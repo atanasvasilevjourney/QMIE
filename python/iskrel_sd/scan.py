@@ -55,7 +55,9 @@ def scan_sd_setup(
     """Evaluate last **closed** bar only (drop forming)."""
     if df is None or len(df) < 120:
         return None
-    closed = df.iloc[:-1] if len(df) > 1 else df
+    from channel.features import closed_slice
+
+    closed = closed_slice(df, drop_forming=True, timeframe=timeframe)
     if len(closed) < 100:
         return None
     i = len(closed) - 1
