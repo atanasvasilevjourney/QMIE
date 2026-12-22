@@ -7,7 +7,20 @@ def test_platform_list():
 
 def test_platform_prop_missing_books_returns_error(tmp_path):
     missing = tmp_path / "missing.parquet"
-    assert main(["prop", "--tema-parquet", str(missing), "--channel-parquet", str(missing)]) == 1
+    assert (
+        main(
+            [
+                "prop",
+                "--tema-parquet",
+                str(missing),
+                "--tema-15m-parquet",
+                str(missing),
+                "--channel-parquet",
+                str(missing),
+            ]
+        )
+        == 1
+    )
 
 
 def test_platform_channel_delegates_exit_code(tmp_path):

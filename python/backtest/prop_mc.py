@@ -27,6 +27,7 @@ import pandas as pd
 
 RESULTS_DIR = Path(__file__).parent / "results"
 TEMA_PARQUET = RESULTS_DIR / "latest.parquet"
+TEMA_15M_PARQUET = RESULTS_DIR / "tema_15m" / "latest.parquet"
 CHANNEL_PARQUET = RESULTS_DIR / "channel_latest.parquet"
 
 TF_HOURS = {"15m": 0.25, "1h": 1.0, "4h": 4.0, "1d": 24.0}
@@ -48,6 +49,7 @@ DEFAULT_LEVERAGE = 2.0
 
 BOOKS = (
     "tema_4h_aplus",
+    "tema_15m_aplus",
     "channel_15m",
     "channel_1h",
     "channel_15m_1h",
@@ -183,6 +185,36 @@ def prepare_trades(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def load_tema_aplus(
+    path: Path,
+    *,
+    timeframe: str = "4h",
+    start: str = "2024-01-01",
+    end: Optional[str] = None,
+    min_adx: float = 20.0,
+    min_atr_pct: float = 0.4,
+    max_atr_pct: float = 4.0,
+    grades: Iterable[str] = ("A+",),
+    book: Optional[str] = None,
+) -> pd.DataFrame:
+    tf = timeframe.lower()
+    df = pd.read_parquet(path)
+    g = df[
+        (df["grade"].isin(list(grades)))
+        & (df["timeframe"].astype(str).str.lower() == tf)
+        & (df["outcome"].isin(["WIN", "LOSS"]))
+        & (df["adx_value"] >= min_adx)
+        & (df["atr_pct"] >= min_atr_pct)
+        & (df["atr_pct"] <= max_atr_pct)
+    ].copy()
+    g["timestamp"] = pd.to_datetime(g["timestamp"], utc=True)
+    g = g[g["timestamp"] >= pd.Timestamp(start, tz="UTC")]
+    if end:
+        g = g[g["timestamp"] <= pd.Timestamp(end, tz="UTC")]
+    g["book"] = book or f"tema_{tf}_aplus"
+    return prepare_trades(g)
+
+
 def load_tema_4h_aplus(
     path: Path,
     *,
@@ -193,21 +225,17 @@ def load_tema_4h_aplus(
     max_atr_pct: float = 4.0,
     grades: Iterable[str] = ("A+",),
 ) -> pd.DataFrame:
-    df = pd.read_parquet(path)
-    g = df[
-        (df["grade"].isin(list(grades)))
-        & (df["timeframe"].astype(str).str.lower() == "4h")
-        & (df["outcome"].isin(["WIN", "LOSS"]))
-        & (df["adx_value"] >= min_adx)
-        & (df["atr_pct"] >= min_atr_pct)
-        & (df["atr_pct"] <= max_atr_pct)
-    ].copy()
-    g["timestamp"] = pd.to_datetime(g["timestamp"], utc=True)
-    g = g[g["timestamp"] >= pd.Timestamp(start, tz="UTC")]
-    if end:
-        g = g[g["timestamp"] <= pd.Timestamp(end, tz="UTC")]
-    g["book"] = "tema_4h_aplus"
-    return prepare_trades(g)
+    return load_tema_aplus(
+        path,
+        timeframe="4h",
+        start=start,
+        end=end,
+        min_adx=min_adx,
+        min_atr_pct=min_atr_pct,
+        max_atr_pct=max_atr_pct,
+        grades=grades,
+        book="tema_4h_aplus",
+    )
 
 
 def load_channel_book(
@@ -708,6 +736,7 @@ def book_stats(trades: pd.DataFrame) -> dict[str, Any]:
 def load_books(
     *,
     tema_path: Path = TEMA_PARQUET,
+    tema_15m_path: Path = TEMA_15M_PARQUET,
     channel_path: Path = CHANNEL_PARQUET,
     start: str = "2024-01-01",
     oos_start: str = "2025-01-01",
@@ -717,6 +746,13 @@ def load_books(
     books: dict[str, pd.DataFrame] = {}
     if tema_path.exists():
         books["tema_4h_aplus"] = load_tema_4h_aplus(tema_path, start=window_start)
+    if tema_15m_path.exists():
+        books["tema_15m_aplus"] = load_tema_aplus(
+            tema_15m_path,
+            timeframe="15m",
+            start=window_start,
+            book="tema_15m_aplus",
+        )
     if channel_path.exists():
         books["channel_15m"] = load_channel_book(
             channel_path, timeframes=("15m",), start=window_start, book="channel_15m"
@@ -794,6 +830,7 @@ def run_book_suite(
 def run_all(
     *,
     tema_path: Path = TEMA_PARQUET,
+    tema_15m_path: Path = TEMA_15M_PARQUET,
     channel_path: Path = CHANNEL_PARQUET,
     sample: str = "oos",
     risk_grid: Optional[list[float]] = None,
@@ -804,7 +841,10 @@ def run_all(
     books: Optional[list[str]] = None,
 ) -> dict[str, Any]:
     loaded = load_books(
-        tema_path=tema_path, channel_path=channel_path, sample=sample
+        tema_path=tema_path,
+        tema_15m_path=tema_15m_path,
+        channel_path=channel_path,
+        sample=sample,
     )
     wanted = books or [b for b in BOOKS if b in loaded]
     grid = risk_grid or [12.5, 20.0, 25.0, 37.5, 50.0]
@@ -889,6 +929,7 @@ def _print_report(report: dict[str, Any]) -> None:
 def main(argv: Optional[list[str]] = None) -> int:
     p = argparse.ArgumentParser(description="Breakout Turbo Monte Carlo (signal-only)")
     p.add_argument("--tema-parquet", default=str(TEMA_PARQUET))
+    p.add_argument("--tema-15m-parquet", default=str(TEMA_15M_PARQUET))
     p.add_argument("--channel-parquet", default=str(CHANNEL_PARQUET))
     p.add_argument("--sample", choices=("oos", "full"), default="oos")
     p.add_argument("--n-sims", type=int, default=1000)
@@ -905,18 +946,22 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = p.parse_args(argv)
 
     tema = Path(args.tema_parquet)
+    tema_15m = Path(args.tema_15m_parquet)
     channel = Path(args.channel_parquet)
-    if not tema.exists() and not channel.exists():
+    if not tema.exists() and not tema_15m.exists() and not channel.exists():
         print(
             "Missing trade books. Run:\n"
             "  python -m backtest.run --tf 4h --start 2024-01-01 --split 2025-01-01 "
             "--min-adx 20 --min-atr-pct 0.4 --max-atr-pct 4.0\n"
+            "  python -m backtest.run --tf 15m --start 2024-01-01 --split 2025-01-01 "
+            "--out backtest/results/tema_15m\n"
             "  python -m backtest.channel_run --tf 15m 1h --start 2024-01-01 --split 2025-01-01"
         )
         return 1
 
     report = run_all(
         tema_path=tema,
+        tema_15m_path=tema_15m,
         channel_path=channel,
         sample=args.sample,
         risk_grid=list(args.risk_usd),

@@ -23,7 +23,7 @@ from .runner import run_backtest, results_to_dataframe
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
 # HTF map: base TF → pandas resample rule for HTF
-_HTF_MAP = {"1h": "4h", "4h": "1D", "1d": "1W"}
+_HTF_MAP = {"15m": "1h", "1h": "4h", "4h": "1D", "1d": "1W"}
 
 _DEFAULT_SYMBOLS = [
     "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT",

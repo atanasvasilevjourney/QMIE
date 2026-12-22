@@ -238,7 +238,7 @@ without LangGraph, MACD ensembles, or a broker. See
 
 Backtest QMIE signals with `python -m backtest.run`, not MCP
 `backtest_strategy`. Details: [`docs/tradingview-mcp.md`](docs/tradingview-mcp.md).
-Breakout Turbo $5k Monte Carlo (TEMA 4h A+ and Channel 15m/1h):
+Breakout Turbo $5k Monte Carlo (TEMA 4h A+, TEMA 15m A+, Channel 15m/1h):
 `python -m backtest.prop_mc`. Write-up:
 [`docs/prop-mc-breakout-turbo.md`](docs/prop-mc-breakout-turbo.md).
 

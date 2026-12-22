@@ -7,6 +7,7 @@ from backtest.prop_mc import (
     TURBO_5K,
     bootstrap_runs,
     historical_start_runs,
+    load_tema_aplus,
     prepare_trades,
     session_anchor,
     simulate_eval,
@@ -164,6 +165,32 @@ def test_guard_allows_last_shot_when_flat_and_room_is_thin():
     result = simulate_eval(_book(rows), risk_usd=25.0, max_slots=1, guard_open_risk=True)
     assert result.status in {"fail_daily", "fail_maxdd"}
     assert result.trades_taken >= 5
+
+
+def test_load_tema_aplus_keeps_matching_timeframe(tmp_path):
+    idx = pd.date_range("2025-01-02", periods=4, freq="15min", tz="UTC")
+    df = pd.DataFrame(
+        {
+            "symbol": ["BTCUSDT"] * 4,
+            "timeframe": ["15m", "15m", "4h", "15m"],
+            "timestamp": idx,
+            "grade": ["A+", "A", "A+", "A+"],
+            "outcome": ["WIN", "WIN", "LOSS", "LOSS"],
+            "realized_r": [1.67, 1.67, -1.0, -1.0],
+            "entry": [100.0] * 4,
+            "stop_loss": [98.5] * 4,
+            "adx_value": [25.0, 25.0, 25.0, 10.0],
+            "atr_pct": [1.0, 1.0, 1.0, 1.0],
+            "bars_to_outcome": [2, 2, 2, 2],
+        }
+    )
+    path = tmp_path / "tema.parquet"
+    df.to_parquet(path, index=False)
+    book = load_tema_aplus(path, timeframe="15m", start="2025-01-01")
+    assert len(book) == 1
+    assert book.iloc[0]["timeframe"] == "15m"
+    assert book.iloc[0]["outcome"] == "WIN"
+    assert book.iloc[0]["book"] == "tema_15m_aplus"
 
 
 def test_historical_and_bootstrap_return_runs():

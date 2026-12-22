@@ -30,6 +30,7 @@ consistency rule and no minimum trading days.
 | Book | Source | Filter |
 |---|---|---|
 | `tema_4h_aplus` | `python -m backtest.run --tf 4h` | grade **A+**, 4h, ADX ≥ 20, ATR% 0.4–4.0 |
+| `tema_15m_aplus` | `python -m backtest.run --tf 15m --out backtest/results/tema_15m` | same gates; HTF is 1h |
 | `channel_15m` | `python -m backtest.channel_run --tf 15m 1h` | 15m, breakout + mean reversion |
 | `channel_1h` | same | 1h, both modes |
 | `channel_15m_1h` | same | 15m and 1h together |
@@ -67,6 +68,9 @@ breach. Paths that exhaust the sample without pass or fail are
 cd python
 python -m backtest.run --tf 4h --start 2024-01-01 --split 2025-01-01 \
   --min-adx 20 --min-atr-pct 0.4 --max-atr-pct 4.0
+python -m backtest.run --tf 15m --start 2024-01-01 --split 2025-01-01 \
+  --min-adx 20 --min-atr-pct 0.4 --max-atr-pct 4.0 \
+  --out backtest/results/tema_15m
 python -m backtest.channel_run --tf 15m 1h --start 2024-01-01 --split 2025-01-01
 python -m backtest.prop_mc --sample oos --n-sims 1000
 # equivalent: python -m backtest.platform prop --sample oos --n-sims 1000
@@ -85,6 +89,7 @@ days). Bootstrap is the resampled robustness check.
 | Book | Closed | Win % | E[R] | PF |
 |---|---:|---:|---:|---:|
 | TEMA 4h A+ | 811 | 45.75 | +0.220 | 1.406 |
+| TEMA 15m A+ | 12,310 | 38.48 | +0.026 | 1.043 |
 | Channel 15m | 40,931 | 69.72 | +0.022 | 1.072 |
 | Channel 1h | 10,345 | 70.66 | +0.035 | 1.119 |
 | Channel 15m+1h | 51,276 | 69.91 | +0.025 | 1.081 |
@@ -96,13 +101,13 @@ R edge does not survive Turbo's $150 buffer.
 
 ### Historical-start pass rate by risk per trade
 
-| Risk $ | TEMA 4h A+ | Channel 15m | Channel 1h | Combined |
-|---:|---:|---:|---:|---:|
-| 12.50 | 13.1% | 0.0% | 0.0% | 2.0% |
-| 20.00 | 41.4% | 2.0% | 2.0% | 2.0% |
-| **25.00** | **43.4%** | 1.0% | 2.0% | 8.0% |
-| 37.50 | 28.3% | 1.0% | 4.0% | 5.0% |
-| 50.00 | 23.2% | 3.0% | 7.0% | 4.0% |
+| Risk $ | TEMA 4h A+ | TEMA 15m A+ | Channel 15m | Channel 1h | Combined |
+|---:|---:|---:|---:|---:|---:|
+| 12.50 | 13.1% | 6.0% | 0.0% | 0.0% | 2.0% |
+| 20.00 | 41.4% | 13.0% | 2.0% | 2.0% | 2.0% |
+| **25.00** | **43.4%** | 12.0% | 1.0% | 2.0% | 8.0% |
+| 37.50 | 28.3% | 7.0% | 1.0% | 4.0% | 5.0% |
+| 50.00 | 23.2% | 6.0% | 3.0% | 7.0% | 4.0% |
 
 TEMA 4h A+ at **$25 risk** (0.50% of $5,000):
 
@@ -116,6 +121,26 @@ TEMA 4h A+ at **$25 risk** (0.50% of $5,000):
 At $12.50, bootstrap pass is 81.7% but 68.7% of historical starts are
 still incomplete when the sample ends — too slow for a practical eval.
 At $37.50–$50 the 3% daily / $150 static floors dominate.
+
+### TEMA 15m A+
+
+Same gates as 4h (A+, ADX ≥ 20, ATR% 0.4–4.0). HTF vote is the 1h resample,
+matching the live `15m:1h` map.
+
+OOS closed 12,310. Win 38.5%, E[R] +0.026, PF 1.04. Average stop is 1.17% of
+price, so $25 risk is about $2,130 notional.
+
+Best historical pass is **13.0% at $20**. Every full OOS path fails:
+
+| Risk $ | Full path | Days | Fees |
+|---:|---|---:|---:|
+| 12.50 | fail max DD at $4,844 | 5.3 | $30 |
+| 20.00 | fail daily at $4,949 | 3.7 | $34 |
+| 25.00 | fail daily at $4,964 | 3.4 | $40 |
+
+A 38% win rate with a near-zero edge clusters enough 1R losses to hit the
+$150 Turbo buffer within a few days. Do not use TEMA 15m A+ for this eval.
+Keep the 4h A+ book.
 
 ### Channel and combined books
 
