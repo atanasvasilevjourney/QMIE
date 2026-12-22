@@ -1,0 +1,100 @@
+//@version=6
+// Iskrel Liquidity — equal highs/lows, sweep + impulse (QMIE iskrel_liq lane)
+// Companion to server `Iskrel-Liq-{tf}` Discord alerts. Indicator only — no orders.
+indicator("Iskrel Liquidity Sweeps", shorttitle="IskrelLiq", overlay=true,
+     max_boxes_count=120, max_labels_count=120)
+
+g_rule = "Rules (match python/iskrel_liq)"
+g_viz  = "Draw"
+
+pivL   = input.int(3, "Pivot left/right", group=g_rule, minval=2, maxval=8)
+eqTol  = input.float(0.25, "Equal pool tol × ATR", group=g_rule, step=0.05)
+minTap = input.int(2, "Min touches in pool", group=g_rule, minval=2, maxval=5)
+penAtr = input.float(0.12, "Sweep penetration × ATR", group=g_rule, step=0.02)
+impAtr = input.float(0.85, "Impulse min range × ATR", group=g_rule, step=0.05)
+wickPct = input.float(0.30, "Min wick share of range", group=g_rule, step=0.05)
+slPad  = input.float(0.25, "SL pad × ATR", group=g_rule, step=0.05)
+lookback = input.int(48, "Wick target lookback", group=g_rule, minval=12)
+
+showPools = input.bool(true, "Show equal-high/low boxes", group=g_viz)
+showSig   = input.bool(true, "Show sweep labels", group=g_viz)
+
+atr14 = ta.atr(14)
+tolPx = eqTol * atr14
+penPx = penAtr * atr14
+
+ph = ta.pivothigh(high, pivL, pivL)
+pl = ta.pivotlow(low, pivL, pivL)
+
+var float[] hiPx = array.new_float(0)
+var int[]   hiBar = array.new_int(0)
+var float[] loPx = array.new_float(0)
+var int[]   loBar = array.new_int(0)
+
+if not na(ph)
+    array.unshift(hiPx, ph)
+    array.unshift(hiBar, bar_index - pivL)
+    if array.size(hiPx) > 24
+        array.pop(hiPx)
+        array.pop(hiBar)
+if not na(pl)
+    array.unshift(loPx, pl)
+    array.unshift(loBar, bar_index - pivL)
+    if array.size(loPx) > 24
+        array.pop(loPx)
+        array.pop(loBar)
+
+f_cluster_level(arr, tol) =>
+    float lvl = na
+    int touches = 0
+    if array.size(arr) >= minTap
+        float seed = array.get(arr, 0)
+        int cnt = 0
+        float sum = 0.0
+        for i = 0 to array.size(arr) - 1
+            float p = array.get(arr, i)
+            if math.abs(p - seed) <= tol
+                cnt += 1
+                sum += p
+        if cnt >= minTap
+            lvl := sum / cnt
+            touches := cnt
+    [lvl, touches]
+
+[eqHi, nHi] = f_cluster_level(hiPx, tolPx)
+[eqLo, nLo] = f_cluster_level(loPx, tolPx)
+
+rng = math.max(high - low, syminfo.mintick)
+bodyTop = math.max(open, close)
+bodyBot = math.min(open, close)
+loWick = bodyBot - low
+hiWick = high - bodyTop
+
+sweepBuy = not na(eqLo) and low < eqLo - penPx and close > eqLo and loWick / rng >= wickPct and rng >= impAtr * atr14 and close > open
+sweepSell = not na(eqHi) and high > eqHi + penPx and close < eqHi and hiWick / rng >= wickPct and rng >= impAtr * atr14 and close < open
+
+tpBuy = not na(eqHi) and eqHi > close ? eqHi : ta.highest(high, lookback)
+tpSell = not na(eqLo) and eqLo < close ? eqLo : ta.lowest(low, lookback)
+
+if showPools and not na(eqLo) and barstate.islast
+    box.new(bar_index - lookback, eqLo + tolPx, bar_index, eqLo - tolPx, border_color=color.new(color.lime, 40), bgcolor=color.new(color.lime, 88), text="EqL " + str.tostring(nLo))
+if showPools and not na(eqHi) and barstate.islast
+    box.new(bar_index - lookback, eqHi + tolPx, bar_index, eqHi - tolPx, border_color=color.new(color.red, 40), bgcolor=color.new(color.red, 88), text="EqH " + str.tostring(nHi))
+
+if showSig and sweepBuy
+    slB = low - slPad * atr14
+    label.new(bar_index, low, "Liq BUY\n@" + str.tostring(eqLo, format.mintick) + "\nTP " + str.tostring(tpBuy, format.mintick),
+         style=label.style_label_up, color=color.lime, textcolor=color.black, size=size.small)
+    line.new(bar_index, slB, bar_index, tpBuy, color=color.new(color.lime, 60), width=1, style=line.style_dashed)
+
+if showSig and sweepSell
+    slS = high + slPad * atr14
+    label.new(bar_index, high, "Liq SELL\n@" + str.tostring(eqHi, format.mintick) + "\nTP " + str.tostring(tpSell, format.mintick),
+         style=label.style_label_down, color=color.red, textcolor=color.white, size=size.small)
+    line.new(bar_index, slS, bar_index, tpSell, color=color.new(color.red, 60), width=1, style=line.style_dashed)
+
+plotshape(sweepBuy, title="Sweep buy", style=shape.triangleup, location=location.belowbar, color=color.lime, size=size.tiny)
+plotshape(sweepSell, title="Sweep sell", style=shape.triangledown, location=location.abovebar, color=color.red, size=size.tiny)
+
+alertcondition(sweepBuy, title="Iskrel Liq sweep BUY", message="Iskrel Liq BUY — equal lows sweep (manual entry)")
+alertcondition(sweepSell, title="Iskrel Liq sweep SELL", message="Iskrel Liq SELL — equal highs sweep (manual entry)")

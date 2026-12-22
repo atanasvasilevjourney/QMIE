@@ -21,15 +21,26 @@ import pandas as pd
 
 from db import Database
 from models import AssetClass, EventType, Grade, Side, TVSignal
+from notifier_delivery import DiscordDelivery
 from notifiers.base import Notifier
 from security import IdempotencyStore
 
+from .asset_classify import infer_asset_class
 from .signal_engine import ScanResult
 
 logger = logging.getLogger(__name__)
 
 
 _GRADE_RANK = {Grade.A_PLUS: 4, Grade.A: 3, Grade.B: 2, Grade.C: 1, Grade.REJECT: 0}
+
+
+def _is_radar_spot(sig: TVSignal) -> bool:
+    """1D radar expansions / color-flips are the spot book; TEMA is leveraged."""
+    setup = getattr(sig, "setup_type", None)
+    if setup in ("expansion", "breakout"):
+        return True
+    strat = (sig.strategy or "").lower()
+    return "dailyexpansion" in strat or "dailybreakout" in strat
 
 
 def _to_grade(s: str) -> Grade:
@@ -62,8 +73,10 @@ def trend_start_to_tvsignal(item: dict) -> TVSignal:
         except (TypeError, ValueError):
             sl = None
     short = side is Side.SELL
+    reason = str(item.get("reason") or ("trend_start_short" if short else "trend_start_long"))
+    is_expansion = "coil_breakout" in reason or item.get("breakout") in ("UP", "DOWN")
     return TVSignal(
-        strategy="QMIE-DailyBreakout",
+        strategy="QMIE-DailyExpansion" if is_expansion else "QMIE-DailyBreakout",
         event=EventType.ENTRY,
         symbol=str(item.get("symbol") or ""),
         asset_class=AssetClass.CRYPTO,
@@ -74,16 +87,19 @@ def trend_start_to_tvsignal(item: dict) -> TVSignal:
         adx=item.get("adx"),
         timestamp=str(bar_time) if bar_time else None,
         bar_time=bar_ms,
-        reason=item.get("reason") or ("trend_start_short" if short else "trend_start_long"),
+        reason=reason,
         trend="bearish" if short else "bullish",
         daily_trend="bearish" if short else "bullish",
-        setup_type="breakout",
+        setup_type="expansion" if is_expansion else "breakout",
         action="sell" if short else "buy",
     )
 
 
-def tv_chart_url(symbol: str, timeframe: str, prefix: str = "BINANCE") -> str:
+def tv_chart_url(symbol: str, timeframe: str, prefix: str = "BINANCE", *, perp: bool = True) -> str:
     """Build a TradingView chart deep-link.
+
+    TEMA (leveraged) uses the Binance perp feed (``.P``).
+    Trend Radar / DailyExpansion is the spot book — no ``.P``.
     e.g. https://www.tradingview.com/chart/?symbol=BINANCE:BTCUSDT.P&interval=240
     """
     interval_map = {"1m":"1","3m":"3","5m":"5","15m":"15","30m":"30",
@@ -91,8 +107,11 @@ def tv_chart_url(symbol: str, timeframe: str, prefix: str = "BINANCE") -> str:
                     "1d":"D","d":"D","1w":"W","w":"W"}
     interval = interval_map.get(timeframe.lower(), "240")
     sym = symbol.upper()
-    if not sym.endswith(".P") and prefix.upper() == "BINANCE":
-        sym += ".P"      # default to perp on Binance feed
+    if perp and not sym.endswith(".P") and prefix.upper() == "BINANCE":
+        sym += ".P"
+    elif not perp:
+        if sym.endswith(".P"):
+            sym = sym[:-2]
     return f"https://www.tradingview.com/chart/?symbol={prefix.upper()}:{sym}&interval={interval}"
 
 
@@ -152,7 +171,7 @@ class SignalDispatcher:
             strategy="QMIE-Scanner",
             event=EventType.ENTRY,
             symbol=result.symbol,
-            asset_class=AssetClass.CRYPTO,
+            asset_class=infer_asset_class(result.symbol),
             timeframe=result.timeframe,
             side=Side.BUY if result.side == "BUY" else Side.SELL,
             signal_price=result.price,
@@ -176,6 +195,10 @@ class SignalDispatcher:
             alloc_cluster=result.alloc_cluster,
             alloc_regime=result.alloc_regime,
             norm_score=result.norm_score,
+            adr_value=result.adr_value,
+            adr_pct=result.adr_pct,
+            sl_adr=result.sl_adr,
+            tp_adr=result.tp_adr,
         )
 
         # Persist (idempotent by idempotency_key)
@@ -202,10 +225,7 @@ class SignalDispatcher:
         # Fan out (fire-and-forget). Wrap in a re-built TVSignal w/ extra fields.
         notify_sig = TVSignal.model_validate(sig_dict)
 
-        await asyncio.gather(
-            *(n.send_signal(notify_sig, None) for n in self.notifiers if n.enabled),
-            return_exceptions=True,
-        )
+        await self._fan_out(notify_sig, sig_id)
         if self.max_per_day > 0:
             self._day_counts[key] += 1
         logger.info(
@@ -231,20 +251,46 @@ class SignalDispatcher:
         await self._maybe_paper(sig, sig_id)
 
         tf = sig.timeframe or "1d"
-        chart_url = tv_chart_url(sig.symbol, tf, self.tv_prefix)
+        chart_url = tv_chart_url(sig.symbol, tf, self.tv_prefix, perp=not _is_radar_spot(sig))
         sig_dict = sig.model_dump()
         sig_dict["chart_url"] = chart_url
         notify_sig = TVSignal.model_validate(sig_dict)
-        await asyncio.gather(
-            *(n.send_signal(notify_sig, None) for n in self.notifiers if n.enabled),
-            return_exceptions=True,
-        )
+        await self._fan_out(notify_sig, sig_id)
         logger.info(
             "INBOUND %s %s %s %s reason=%s",
             sig.symbol, tf, sig.side.value if sig.side else "-",
             sig.strategy, sig.reason,
         )
         return True
+
+    async def _fan_out(self, sig: TVSignal, sig_id: int = 0) -> None:
+        targets: list[Notifier] = []
+        for n in self.notifiers:
+            if not n.enabled:
+                continue
+            accepts = getattr(n, "accepts_signal", None)
+            if accepts is not None and not accepts(sig):
+                continue
+            targets.append(n)
+        if not targets:
+            return
+        results = await asyncio.gather(
+            *(n.send_signal(sig, None) for n in targets),
+            return_exceptions=True,
+        )
+        for n, res in zip(targets, results):
+            if isinstance(res, Exception):
+                logger.error("[%s] notify failed: %s", n.name, res)
+                continue
+            if isinstance(res, DiscordDelivery) and sig_id and self.db is not None:
+                try:
+                    await self.db.update_signal_discord_delivery(
+                        sig_id,
+                        message_id=res.message_id,
+                        channel_id=res.channel_id,
+                    )
+                except Exception:
+                    logger.exception("discord delivery persist failed (non-fatal)")
 
     async def _maybe_paper(self, sig: TVSignal, signal_id: int) -> None:
         paper = self.paper

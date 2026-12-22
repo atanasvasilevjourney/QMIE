@@ -49,8 +49,45 @@ def test_flatten_prefers_column_over_raw():
     assert "raw" not in flat
 
 
+def test_flatten_stamps_closed_bar_not_received():
+    row = _row()
+    row["received_at"] = "2026-09-08T12:10:57"
+    row["raw"] = json.dumps({
+        "timeframe": "1d",
+        "strategy": "QMIE-DailyBreakout",
+        "timestamp": "2026-09-02T16:00:00+00:00",
+        "bar_time": 1788364800000,
+        "reason": "trend_start_long",
+    })
+    row["signal_price"] = 1.986
+    flat = flatten_signal(row)
+    assert flat["closed_bar_at"].startswith("2026-09-02T16:00:00")
+    assert flat["lookback_catchup"] is True
+    assert flat["received_at"].startswith("2026-09-08")
+    assert flat["signal_price"] == 1.986
+
+
+def test_flatten_no_catchup_when_received_near_bar():
+    row = _row()
+    row["received_at"] = "2026-09-02T16:00:08+00:00"
+    row["raw"] = json.dumps({"timestamp": "2026-09-02T16:00:00+00:00"})
+    flat = flatten_signal(row)
+    assert flat.get("lookback_catchup") is not True
+    assert flat["closed_bar_at"].startswith("2026-09-02T16:00:00")
+
+
 def test_atr_pct_from_atr_and_price():
     assert atr_pct_of({"atr": 2.0, "signal_price": 200.0}) == pytest.approx(1.0)
+
+
+def test_range_confluence_is_brief_only_not_a_vote():
+    radar = {"rows": [{"symbol": "BTCUSDT", "color": "GREEN"}]}
+    v = evaluate_native(_row(tp_adr=1.45, adr_pct=5.9), radar=radar)
+    assert v.verdict == "GO"
+    rc = next(i for i in v.items if i.id == "range_confluence")
+    assert rc.passed is True
+    assert rc.required is False
+    assert "stretched" in rc.detail.lower()
 
 
 def test_go_when_all_native_gates_pass():
@@ -177,7 +214,14 @@ def test_book_agent_clusters():
     assert "not an order" in out["note"]
 
 
-def test_checklist_agent_limits_and_mix():
+def test_daily_expansion_does_not_need_aa_grade():
+    v = evaluate_native(
+        _row(strategy="QMIE-DailyExpansion", grade="", side="BUY", timeframe="1d"),
+        radar={"rows": [{"symbol": "BTCUSDT", "color": "GREEN"}]},
+    )
+    alert = next(i for i in v.items if i.id == "qmie_alert")
+    assert alert.passed is True
+    assert "DailyExpansion" in alert.detail
     rows = [_row(id=i, symbol=f"S{i}USDT") for i in range(10)]
     out = checklist_agent(rows, {"rows": []}, limit=3)
     assert out["count"] == 3
@@ -219,3 +263,40 @@ def test_analysis_agent_is_status_only(monkeypatch):
     assert out["openai_configured"] is False
     assert "Template overlay" in out["headline"]
     assert "never owns levels" in out["note"]
+
+
+@pytest.mark.asyncio
+async def test_briefing_includes_terminal_and_flow():
+    from improve.agents import AGENT_NAMES
+
+    out = await run_briefing(
+        signals=[_row()],
+        radar=None,
+        allocation=None,
+        rule_stats=[{
+            "rule_id": "trend_stack",
+            "wins": 6,
+            "losses": 4,
+            "rule_status": "GRADUATED",
+        }],
+        flow_rows=[{"symbol": "BTCUSDT", "cvd_slope": 1.2}],
+    )
+    assert set(out["agents"]) == set(AGENT_NAMES)
+    assert out["agents"]["terminal"]["ok"] is True
+    assert "graduated" in out["agents"]["terminal"]["headline"]
+    assert out["agents"]["flow"]["symbols"] == ["BTCUSDT"]
+    assert out["places_orders"] is False
+    assert all(a.get("places_orders") is False for a in out["agents"].values())
+
+
+@pytest.mark.asyncio
+async def test_briefing_isolates_flow_agent_failure(monkeypatch):
+    def boom(*_a, **_k):
+        raise RuntimeError("flow cache down")
+
+    monkeypatch.setattr("improve.agents.flow_agent", boom)
+    out = await run_briefing(signals=[_row()], radar=None, allocation=None)
+    assert out["agents"]["flow"]["ok"] is False
+    assert out["agents"]["terminal"]["ok"] is True
+    assert out["agents"]["scanner"]["ok"] is True
+    assert out["places_orders"] is False

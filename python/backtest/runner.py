@@ -12,7 +12,7 @@ from typing import Optional
 
 import pandas as pd
 
-from scanner.signal_engine import ScanResult, compute_signal
+from scanner.signal_engine import ScanResult, Weights, compute_signal
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +43,9 @@ class BacktestResult:
     trail_outcome: Optional[str] = None       # WIN / LOSS / OPEN under ATR trail
     trail_bars: Optional[int] = None
     trail_realized_r: Optional[float] = None  # (exit - entry) / risk, signed
+    adr_pct: Optional[float] = None
+    sl_adr: Optional[float] = None
+    tp_adr: Optional[float] = None
 
 
 def _evaluate_outcome(
@@ -150,6 +153,13 @@ def run_backtest(
     df_base: pd.DataFrame,
     htf_rule: str,
     daily_rule: str = "1D",
+    *,
+    weights: Weights | None = None,
+    use_htf: bool = True,
+    require_tma_ema_agree: bool = False,
+    tma_fast: int = 9,
+    tma_mid: int = 90,
+    tma_slow: int = 199,
 ) -> list[BacktestResult]:
     """
     Walk df_base bar-by-bar from WARMUP_BARS onward.
@@ -173,19 +183,28 @@ def run_backtest(
     for i in range(WARMUP_BARS, n):
         bar_ts = df_base.index[i]
         slice_base = df_base.iloc[max(0, i - WINDOW + 1): i + 1]
-        slice_htf = df_htf.loc[:bar_ts].iloc[-WINDOW:]
+        slice_htf = df_htf.loc[:bar_ts].iloc[-WINDOW:] if use_htf else None
         slice_daily = df_daily.loc[:bar_ts]
 
         sig: Optional[ScanResult] = compute_signal(
             slice_base,
             symbol=symbol,
             timeframe=tf,
-            htf_df=slice_htf if len(slice_htf) >= 10 else None,
-            daily_df=slice_daily if len(slice_daily) >= 200 else None,
+            htf_df=slice_htf if slice_htf is not None and len(slice_htf) >= 10 else None,
+            daily_df=slice_daily if len(slice_daily) >= 14 else None,
+            weights=weights or Weights(),
+            tma_fast=tma_fast,
+            tma_mid=tma_mid,
+            tma_slow=tma_slow,
         )
 
         if sig is None or sig.grade == "REJECT" or sig.side == "NEUTRAL":
             continue
+        if require_tma_ema_agree:
+            tma_v = int(sig.components.get("tma") or 0)
+            ema_v = int(sig.components.get("ema") or 0)
+            if tma_v == 0 or ema_v == 0 or (tma_v > 0) != (ema_v > 0):
+                continue
 
         outcome, bars_to, mae_r, mfe_r = _evaluate_outcome(
             df_base, i, sig.side, sig.price, sig.take_profit, sig.stop_loss
@@ -216,6 +235,9 @@ def run_backtest(
             stop_loss=sig.stop_loss,
             take_profit=sig.take_profit,
             atr_pct=sig.atr_pct,
+            adr_pct=sig.adr_pct,
+            sl_adr=sig.sl_adr,
+            tp_adr=sig.tp_adr,
             adx_value=sig.adx_value,
             rr_ratio=rr_ratio,
             outcome=outcome,
@@ -236,7 +258,8 @@ def results_to_dataframe(results: list[BacktestResult]) -> pd.DataFrame:
     if not results:
         return pd.DataFrame(columns=[
             "symbol", "timeframe", "timestamp", "side", "grade", "score",
-            "daily_trend", "entry", "stop_loss", "take_profit", "atr_pct", "adx_value",
+            "daily_trend", "entry", "stop_loss", "take_profit", "atr_pct",
+            "adr_pct", "sl_adr", "tp_adr", "adx_value",
             "rr_ratio", "outcome", "bars_to_outcome", "realized_r", "mae_r", "mfe_r",
             "trail_outcome", "trail_bars", "trail_realized_r",
         ])

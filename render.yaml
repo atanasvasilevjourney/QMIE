@@ -1,0 +1,122 @@
+# QMIE scanner on Render — Web Service (Docker), not a static site.
+# Blueprint: https://render.com/docs/blueprint-spec
+#
+# 1 instance. SQLite lives on the disk. Free plans sleep and miss bar closes.
+# Secrets (DISCORD_WEBHOOK_URL, WEBHOOK_SECRET) stay in the dashboard — sync: false.
+
+services:
+  - type: web
+    name: qmie
+    runtime: docker
+    plan: starter
+    dockerfilePath: docker/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    numInstances: 1
+    disk:
+      name: qmie-data
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: WORKERS
+        value: "1"
+      - key: SCAN_DATA_SOURCE
+        value: okx
+      - key: SIG_MIN_ADX
+        value: "20"
+      - key: SCAN_TIMEFRAMES
+        value: 15m,1h,4h,1d
+      - key: SCAN_HTF_MAP
+        value: 15m:1h,1h:4h,4h:1d,1d:1w
+      - key: DISCORD_ENABLED
+        value: "true"
+      - key: DB_URL
+        value: sqlite+aiosqlite:///./data/qmie.db
+      - key: DISCORD_WEBHOOK_URL
+        sync: false
+      - key: WEBHOOK_SECRET
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: CHANNEL_ENABLED
+        value: "true"
+      - key: CHANNEL_NOTIFY
+        value: "true"
+      - key: CHANNEL_TIMEFRAMES
+        value: 15m,1h,4h,1d
+      - key: CHANNEL_MODES
+        value: breakout,mean_reversion
+      - key: FLOW_BACKGROUND_REFRESH
+        value: "true"
+      - key: FLOW_SNAPSHOT_TTL_SEC
+        value: "300"
+      - key: COINALYZE_API_KEY
+        sync: false
+      - key: RULE_ENGINE_ENABLED
+        value: "true"
+      - key: RULE_ENGINE_LIVE_SCAN
+        value: "true"
+      - key: RULE_ENGINE_NOTIFY
+        value: "false"
+      - key: ISKREL_SD_ENABLED
+        value: "true"
+      - key: ISKREL_SD_NOTIFY
+        value: "true"
+      - key: ISKREL_SD_TIMEFRAMES
+        value: 15m,1h,4h,1d
+      - key: ISKREL_SD_LANE
+        value: exhaustion
+      - key: ISKREL_SD_REQUIRE_EXHAUSTION
+        value: "true"
+      - key: ISKREL_SD_REQUIRE_TEMA
+        value: "false"
+      - key: ISKREL_SD_MIN_GRADE
+        value: "A"
+      - key: DISCORD_SD_ENABLED
+        value: "true"
+      - key: DISCORD_SD_WEBHOOK_URL
+        sync: false
+      - key: DISCORD_SD_USERNAME
+        value: Iskrel-SD
+      - key: DISCORD_LIQ_ENABLED
+        value: "true"
+      - key: DISCORD_LIQ_WEBHOOK_URL
+        sync: false
+      - key: DISCORD_LIQ_USERNAME
+        value: Iskrel-Liq
+      - key: PAPER_ENABLED
+        value: "true"
+      - key: PAPER_NOTIFY_EXITS
+        value: "true"
+      - key: SETUP_TREND_FILTER_ENABLED
+        value: "true"
+      - key: SETUP_TREND_FILTER_TF
+        value: 15m
+      - key: ISKREL_LIQ_ENABLED
+        value: "true"
+      - key: ISKREL_LIQ_NOTIFY
+        value: "true"
+      - key: ISKREL_LIQ_TIMEFRAMES
+        value: 15m,1h,4h,1d
+      - key: ISKREL_LIQ_REQUIRE_TEMA
+        value: "false"
+      - key: ISKREL_LIQ_MIN_TP_RR
+        value: "0"
+      - key: ISKREL_LIQ_CHANNEL_ENABLED
+        value: "true"
+      - key: ISKREL_LIQ_CHANNEL_MIN_TP_RR
+        value: "1.0"
+      - key: ISKREL_LIQ_CHANNEL_COMPRESSION
+        value: "true"
+      - key: ISKREL_LIQ_CHANNEL_MAX_WIDTH_ATR
+        value: "2.5"
+      - key: ISKREL_LIQ_MTF_EMA_ENABLED
+        value: "true"
+      - key: ISKREL_LIQ_MTF_EMA_LEN
+        value: "200"
+      - key: ISKREL_LIQ_MTF_EMA_APPLY_TIMEFRAMES
+        value: "15m"
+      - key: ISKREL_LIQ_MTF_EMA_CHECK_TFS
+        value: "15m,1h,4h"

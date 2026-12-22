@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useQmieDesk } from './hooks/useQmieDesk'
 import { useTheme } from './hooks/useTheme'
-import type { DeskTab, SignalRow } from './types'
+import type { ChartAlertLevels, DeskTab, ScreenRow, SignalRow } from './types'
 import { Scene3D } from './components/Scene3D'
 import { TopBar } from './components/TopBar'
 import { RadarPanel } from './components/RadarPanel'
@@ -10,15 +10,33 @@ import { SignalsPanel } from './components/SignalsPanel'
 import { AllocationPanel } from './components/AllocationPanel'
 import { JournalFlow } from './components/JournalFlow'
 import { FlowsPanel } from './components/FlowsPanel'
+import { FlowDeskPanel } from './components/FlowDeskPanel'
+import { DerivativesFlowPanel } from './components/DerivativesFlowPanel'
+import { ObserverTodayPanel } from './components/ObserverTodayPanel'
+import { PersonaGateOverlay } from './components/PersonaGateScene'
+import { defaultTabForPersona, labelForTab } from './deskNav'
+import { DeskTicker } from './components/DeskTicker'
+import { personaLabel, usePersona } from './hooks/usePersona'
 import { AgentsPanel } from './components/AgentsPanel'
 import { GuidePanel } from './components/GuidePanel'
 import { ChartsPanel } from './components/ChartsPanel'
 import { ScreensPanel } from './components/ScreensPanel'
+import { LevierPanel } from './components/LevierPanel'
+import { RulesPanel } from './components/RulesPanel'
+import { IskrelCommandPanel } from './components/IskrelCommandPanel'
+import { DeskShell, DeskSidebar } from './components/layout/DeskShell'
+import { PageHeader } from './components/layout/ModuleCard'
 
 export default function App() {
   const [tab, setTab] = useState<DeskTab>('orbit')
+  const [personaGateOpen, setPersonaGateOpen] = useState(false)
+  const { persona, setPersona } = usePersona()
   const [selected, setSelected] = useState<SignalRow | null>(null)
-  const [chartFocus, setChartFocus] = useState<{ symbol: string; timeframe?: string } | null>(null)
+  const [chartFocus, setChartFocus] = useState<{
+    symbol: string
+    timeframe?: string
+    alertLevels?: ChartAlertLevels | null
+  } | null>(null)
   const [busy, setBusy] = useState(false)
   const [radarMsg, setRadarMsg] = useState<string | null>(null)
   const desk = useQmieDesk()
@@ -70,19 +88,57 @@ export default function App() {
     setTab('journal')
   }
 
-  const goChart = (symbol: string, timeframe?: string) => {
-    setChartFocus({ symbol, timeframe })
+  const goJournalFromScreen = (row: ScreenRow) => {
+    const hit = row.signal_id != null ? desk.signals.find((s) => s.id === row.signal_id) : undefined
+    if (hit) {
+      goJournal(hit)
+      return
+    }
+    if (row.signal_id == null) return
+    goJournal({
+      id: row.signal_id,
+      symbol: row.symbol,
+      side: row.side ?? undefined,
+      grade: row.grade ?? undefined,
+      score: row.score ?? undefined,
+      signal_price: row.signal_price ?? undefined,
+      stop_loss: row.stop_loss ?? undefined,
+      take_profit: row.take_profit ?? undefined,
+      timeframe: row.timeframe ?? undefined,
+    })
+  }
+
+  const goChart = (
+    symbol: string,
+    timeframe?: string,
+    alertLevels?: ChartAlertLevels | null,
+  ) => {
+    setChartFocus({ symbol, timeframe, alertLevels: alertLevels ?? null })
     setTab('charts')
+  }
+
+  const onPersonaPick = (p: NonNullable<typeof persona>) => {
+    setPersona(p)
+    setPersonaGateOpen(false)
+    setTab(defaultTabForPersona(p))
   }
 
   return (
     <div className="relative min-h-screen overflow-x-hidden">
-      <div className="pointer-events-none fixed inset-0 grid-floor opacity-40" />
-      <div className="pointer-events-none fixed -left-24 top-10 h-80 w-80 rounded-full bg-magenta/20 blur-3xl theme-blob" />
-      <div className="pointer-events-none fixed right-0 top-32 h-96 w-96 rounded-full bg-cyan/15 blur-3xl theme-blob" />
+      <a href="#desk-main" className="skip-link">Skip to desk</a>
+      <div className="pointer-events-none fixed inset-0 grid-floor opacity-30" />
+      <div className="pointer-events-none fixed -left-24 top-10 h-64 w-64 rounded-full bg-cyan/10 blur-3xl theme-blob" />
+      <div className="pointer-events-none fixed right-0 top-32 h-72 w-72 rounded-full bg-lime/10 blur-3xl theme-blob" />
+
+      <PersonaGateOverlay
+        open={personaGateOpen}
+        onClose={() => setPersonaGateOpen(false)}
+        onSelect={onPersonaPick}
+      />
 
       <TopBar
         tab={tab}
+        persona={persona}
         onTab={setTab}
         healthOk={healthOk}
         uptime={uptime}
@@ -94,12 +150,25 @@ export default function App() {
         busy={busy || desk.loading}
         theme={theme}
         onTheme={toggleTheme}
+        onSwitchCrew={() => setPersonaGateOpen(true)}
       />
 
-      <main className="relative z-10 mx-auto max-w-[1920px] px-4 py-6 sm:px-6">
+      <DeskTicker
+        healthOk={healthOk}
+        source={desk.health?.data_source}
+        universe={desk.universeCount}
+        lastSync={desk.lastSync}
+        paper={desk.paper}
+        tabLabel={labelForTab(tab)}
+      />
+
+      <main id="desk-main" className="desk-main relative z-10 mx-auto px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <DeskShell sidebar={<DeskSidebar tab={tab} persona={persona} onTab={setTab} />}>
         {(desk.error || radarMsg) && (
           <div
-            className={`mb-5 rounded-2xl border px-5 py-4 font-mono text-sm ${
+            role="status"
+            aria-live="polite"
+            className={`mb-6 rounded-xl border px-4 py-3 text-sm ${
               desk.error || radarFailed
                 ? 'border-magenta/40 bg-magenta/10 text-magenta'
                 : 'border-cyan/40 bg-cyan/10 text-cyan'
@@ -112,6 +181,28 @@ export default function App() {
         )}
 
         <AnimatePresence mode="wait">
+          {tab === 'command' && (
+            <motion.div
+              key="command"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.22 }}
+            >
+              <PageHeader
+                kicker="Next gen"
+                title="Command"
+                highlight="center"
+                lede="One glass dashboard for Terminal, TEMA, vol channel, flow, and combo screens. Signal-only — forward test in Journal / paper."
+              />
+              <IskrelCommandPanel
+                onNavigate={setTab}
+                universe={desk.universeCount}
+                healthOk={desk.health?.status === 'ok'}
+              />
+            </motion.div>
+          )}
+
           {tab === 'orbit' && (
             <motion.div
               key="orbit"
@@ -120,39 +211,72 @@ export default function App() {
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.22 }}
             >
-              <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
-                <div>
-                  <p className="font-display text-xs tracking-[0.4em] text-magenta uppercase">Landing</p>
-                  <h2 className="font-display text-3xl tracking-wide text-ink md:text-4xl">
-                    Orbis <span className="text-cyan">Universe</span>
-                  </h2>
-                  <p className="mt-2 max-w-3xl font-mono text-sm text-chrome/60">
-                    RGG nebula + orbit tokens. Operations (radar + TEMA / daily-breakout tables) live on OPS.
-                    Signal-only — never orders.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setTab('ops')}
-                  className="rounded-2xl border border-cyan/40 bg-cyan/10 px-6 py-4 font-display text-sm tracking-[0.22em] text-cyan"
-                >
-                  OPEN OPS
-                </button>
-              </div>
+              <PageHeader
+                kicker="Landing"
+                title="Iskrel"
+                highlight="Universe"
+                lede="Glass core and crypto logos on the rails. Radar and strategy tables live on Ops. Signal-only — never orders."
+                actions={
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setPersonaGateOpen(true)} className="btn btn-accent">
+                      Enter mission deck
+                    </button>
+                    {persona ? (
+                      <button
+                        type="button"
+                        onClick={() => setTab(defaultTabForPersona(persona))}
+                        className="btn"
+                      >
+                        {personaLabel(persona)} home
+                      </button>
+                    ) : null}
+                  </div>
+                }
+              />
               <div className="h-[min(78vh,860px)] min-h-[520px]">
-                <Scene3D radar={desk.radar} signalCount={desk.signals.length} allowZoom />
+                <Scene3D
+                  radar={desk.radar}
+                  signalCount={desk.signals.length}
+                  allowZoom
+                  onEnterMission={() => setPersonaGateOpen(true)}
+                />
               </div>
-              <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+              <div className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-4">
                 <MiniStat label="A / A+" value={gradeMix.A + gradeMix.A_PLUS} tone="text-amber" />
                 <MiniStat label="Signals" value={desk.signals.length} tone="text-cyan" />
                 <MiniStat label="Universe" value={desk.universeCount} tone="text-lime" />
                 <MiniStat
                   label="Synced"
                   value={desk.lastSync ? new Date(desk.lastSync).toLocaleTimeString() : '—'}
-                  tone="text-chrome/70"
+                  tone="text-muted"
                   mono={false}
                 />
               </div>
+            </motion.div>
+          )}
+
+          {tab === 'today' && (
+            <motion.div
+              key="today"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.22 }}
+            >
+              <PageHeader
+                kicker="Space Observer"
+                title="Today"
+                highlight="digest"
+                lede="One screen for lazy swing: breadth, paper book, top 4h A/A+, and briefing — then Screens when you want the full list."
+              />
+              <ObserverTodayPanel
+                signals={desk.signals}
+                radar={desk.radar}
+                paper={desk.paper}
+                briefing={desk.briefing}
+                onOpenScreens={() => setTab('screens')}
+                onOpenGuide={() => setTab('guide')}
+              />
             </motion.div>
           )}
 
@@ -163,24 +287,61 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.22 }}
-              className="grid gap-5"
+              className="module-grid"
             >
-              <div>
-                <p className="font-display text-xs tracking-[0.4em] text-magenta uppercase">Operations</p>
-                <h2 className="font-display text-2xl tracking-wide text-ink md:text-3xl">
-                  Radar + <span className="text-cyan">strategy tables</span>
-                </h2>
-              </div>
-              <RadarPanel radar={desk.radar} />
-              {desk.paper && (
-                <div className="card rounded-2xl px-5 py-4 font-mono text-sm text-chrome/80">
-                  Paper book · {desk.paper.open} open · {desk.paper.closed} closed · PnL{' '}
-                  <span className={desk.paper.closed_pnl >= 0 ? 'text-lime' : 'text-magenta'}>
-                    {desk.paper.closed_pnl}
-                  </span>{' '}
-                  USDT · never orders
+              <PageHeader
+                kicker="Operations"
+                title="Radar +"
+                highlight="strategy tables"
+                lede="Trend Radar (1D spot). TEMA (4h leverage). LeveriScan (30m VWAP tape + #CryptoGainers). Never orders."
+              />
+              <LevierPanel snap={desk.levier} gainers={desk.levierGainers} />
+              <div className="grid gap-8 xl:grid-cols-12">
+                <div className="xl:col-span-8">
+                  <RadarPanel radar={desk.radar} />
                 </div>
-              )}
+                <aside className="module-grid xl:col-span-4">
+                  {desk.paper && (
+                    <div className="module-card">
+                      <header className="module-card-header">
+                        <h2 className="module-card-title">Paper book</h2>
+                      </header>
+                      <div className="module-card-body grid gap-4">
+                        <div className="grid grid-cols-2 gap-3">
+                          <MiniStat label="Open" value={desk.paper.open} tone="text-cyan" />
+                          <MiniStat label="Closed" value={desk.paper.closed} tone="text-muted" />
+                        </div>
+                        <p className="text-sm text-muted">
+                          PnL{' '}
+                          <span className={`font-mono tabular ${desk.paper.closed_pnl >= 0 ? 'text-lime' : 'text-magenta'}`}>
+                            {desk.paper.closed_pnl} USDT
+                          </span>
+                          · never orders
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                  <div className="module-card">
+                    <header className="module-card-header">
+                      <h2 className="module-card-title">Quick read</h2>
+                    </header>
+                    <div className="module-card-body space-y-3 text-sm text-muted">
+                      <p>
+                        <span className="font-semibold text-ink">Spot:</span> Radar expansions &amp; daily flip
+                      </p>
+                      <p>
+                        <span className="font-semibold text-ink">Leverage:</span> TEMA A/A+ on 4h
+                      </p>
+                      <p>
+                        <span className="font-semibold text-ink">Tape:</span> LeveriScan 30m · 48/day
+                      </p>
+                      <p>
+                        <span className="font-semibold text-ink">Alerts:</span> Discord / Telegram on the API host
+                      </p>
+                    </div>
+                  </div>
+                </aside>
+              </div>
               <SignalsPanel
                 signals={desk.signals}
                 selectedId={selected?.id}
@@ -198,17 +359,18 @@ export default function App() {
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.22 }}
             >
-              <div className="mb-5">
-                <p className="font-display text-xs tracking-[0.4em] text-magenta uppercase">Screens</p>
-                <h2 className="font-display text-2xl tracking-wide text-ink md:text-3xl">
-                  Combo <span className="text-cyan">review list</span>
-                </h2>
-                <p className="mt-2 max-w-3xl font-mono text-sm text-chrome/60">
-                  Unique symbols from 4h A/A+, daily breakout, coils, and the ranked book. Not a new
-                  score. Never orders.
-                </p>
-              </div>
-              <ScreensPanel lastSync={desk.lastSync} fills={desk.fills} onChart={goChart} />
+              <PageHeader
+                kicker="Screens"
+                title="Combo"
+                highlight="review list"
+                lede="Each row shows scanner entry, SL, and TP. Chart draws those levels; paper book forward-tests alerts. Not a new score."
+              />
+              <ScreensPanel
+                lastSync={desk.lastSync}
+                fills={desk.fills}
+                onChart={goChart}
+                onTrackManual={goJournalFromScreen}
+              />
             </motion.div>
           )}
 
@@ -220,19 +382,17 @@ export default function App() {
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.22 }}
             >
-              <div className="mb-5">
-                <p className="font-display text-xs tracking-[0.4em] text-magenta uppercase">Charts</p>
-                <h2 className="font-display text-2xl tracking-wide text-ink md:text-3xl">
-                  Equity + <span className="text-cyan">visualised trades</span>
-                </h2>
-                <p className="mt-2 max-w-3xl font-mono text-sm text-chrome/60">
-                  SVG from closed fills and closed klines. Not TradingView. Not an order ticket.
-                </p>
-              </div>
+              <PageHeader
+                kicker="Charts"
+                title="Equity +"
+                highlight="visualised trades"
+                lede="SVG from closed fills and closed klines. Not TradingView. Not an order ticket."
+              />
               <ChartsPanel
                 focusSymbol={chartFocus?.symbol}
                 focusTimeframe={chartFocus?.timeframe}
                 fills={desk.fills}
+                alertLevels={chartFocus?.alertLevels ?? null}
               />
             </motion.div>
           )}
@@ -291,6 +451,36 @@ export default function App() {
             </motion.div>
           )}
 
+          {tab === 'rules' && (
+            <motion.div
+              key="rules"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.22 }}
+            >
+              <PageHeader
+                kicker="Rule engine"
+                title="Terminal"
+                highlight="scanner"
+                lede="Tickdeck-style catalogue + live feed + chart. Choose strategy and timeframe; API scans top-volume perps on bar close."
+              />
+              <RulesPanel onChart={goChart} />
+            </motion.div>
+          )}
+
+          {tab === 'flow' && (
+            <motion.div
+              key="flow"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.22 }}
+            >
+              <FlowModulePage />
+            </motion.div>
+          )}
+
           {tab === 'flows' && (
             <motion.div
               key="flows"
@@ -303,12 +493,52 @@ export default function App() {
             </motion.div>
           )}
         </AnimatePresence>
+        </DeskShell>
       </main>
 
-      <footer className="relative z-10 border-t border-line/10 px-4 py-4 text-center font-mono text-xs text-chrome/50">
-        QMIE Desk · Orbis landing · OPS strategy tables · never places orders
+      <footer className="relative z-10 border-t border-line px-4 py-4 text-center text-sm text-muted">
+        Iskrel Crypto · Orbit landing · Ops strategy tables · never places orders · QMIE engine
       </footer>
     </div>
+  )
+}
+
+function FlowModulePage() {
+  const [mode, setMode] = useState<'derivatives' | 'screener'>('derivatives')
+  return (
+    <>
+      <PageHeader
+        kicker="Spaceman module"
+        title="Flow"
+        highlight="desk"
+        lede={
+          mode === 'derivatives'
+            ? 'Daily-style derivatives flow — multi-venue CVD, OI, funding, liquidations, and key levels. Cached server-side; never orders.'
+            : 'Pure flow screeners — OI, CVD, volume profile, TPO, funding. Select a symbol for rule-based trade ideas. Manual review only.'
+        }
+      />
+      <div className="mb-4 flex flex-wrap gap-1.5" role="tablist" aria-label="Flow views">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'derivatives'}
+          className={`nav-tab ${mode === 'derivatives' ? 'nav-tab-on' : ''}`}
+          onClick={() => setMode('derivatives')}
+        >
+          Derivatives flow
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'screener'}
+          className={`nav-tab ${mode === 'screener' ? 'nav-tab-on' : ''}`}
+          onClick={() => setMode('screener')}
+        >
+          Screener
+        </button>
+      </div>
+      {mode === 'derivatives' ? <DerivativesFlowPanel /> : <FlowDeskPanel />}
+    </>
   )
 }
 
@@ -324,9 +554,9 @@ function MiniStat({
   mono?: boolean
 }) {
   return (
-    <div className="card rounded-2xl px-5 py-4">
-      <div className="font-display text-[10px] tracking-widest text-chrome/50 uppercase">{label}</div>
-      <div className={`mt-1 ${mono ? 'font-mono text-xl' : 'font-mono text-base'} ${tone}`}>{value}</div>
+    <div className="stat-tile">
+      <div className="text-sm font-semibold text-muted">{label}</div>
+      <div className={`mt-1 ${mono ? 'font-mono text-xl tabular' : 'font-mono text-base tabular'} ${tone}`}>{value}</div>
     </div>
   )
 }

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    { "source": "/health", "destination": "https://qmie.onrender.com/health" },
+    { "source": "/platform/:path*", "destination": "https://qmie.onrender.com/platform/:path*" },
+    { "source": "/universe", "destination": "https://qmie.onrender.com/universe" },
+    { "source": "/signals", "destination": "https://qmie.onrender.com/signals" },
+    { "source": "/allocation", "destination": "https://qmie.onrender.com/allocation" },
+    { "source": "/radar", "destination": "https://qmie.onrender.com/radar" },
+    { "source": "/radar/:path*", "destination": "https://qmie.onrender.com/radar/:path*" },
+    { "source": "/screens", "destination": "https://qmie.onrender.com/screens" },
+    { "source": "/guide", "destination": "https://qmie.onrender.com/guide" },
+    { "source": "/paper", "destination": "https://qmie.onrender.com/paper" },
+    { "source": "/paper/:path*", "destination": "https://qmie.onrender.com/paper/:path*" },
+    { "source": "/charts/:path*", "destination": "https://qmie.onrender.com/charts/:path*" },
+    { "source": "/journal", "destination": "https://qmie.onrender.com/journal" },
+    { "source": "/journal/:path*", "destination": "https://qmie.onrender.com/journal/:path*" },
+    { "source": "/agents/:path*", "destination": "https://qmie.onrender.com/agents/:path*" },
+    { "source": "/flow", "destination": "https://qmie.onrender.com/flow" },
+    { "source": "/flow/:path*", "destination": "https://qmie.onrender.com/flow/:path*" },
+    { "source": "/api/flow", "destination": "https://qmie.onrender.com/api/flow" },
+    { "source": "/rules", "destination": "https://qmie.onrender.com/rules" },
+    { "source": "/rules/:path*", "destination": "https://qmie.onrender.com/rules/:path*" },
+    { "source": "/channel/candidates", "destination": "https://qmie.onrender.com/channel/candidates" },
+    { "source": "/channel/once", "destination": "https://qmie.onrender.com/channel/once" },
+    { "source": "/channel/:path*", "destination": "https://qmie.onrender.com/channel/:path*" },
+    { "source": "/longvol/:path*", "destination": "https://qmie.onrender.com/longvol/:path*" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}

@@ -24,6 +24,7 @@ import aiohttp
 
 from .base import Notifier, NotifierError
 from .discord import _fmt_price       # reuse asset-aware price formatter
+from notifier_delivery import DiscordDelivery
 from models import AssetClass, BrokerResponse, Side, TVSignal
 
 logger = logging.getLogger(__name__)
@@ -130,11 +131,17 @@ class TelegramNotifier(Notifier):
             lines.append("")
             lines.append(f"[Open in TradingView]({chart_url})")
 
+        lines.append("")
+        lines.append(_escape_md("Iskrel Crypto · powered by QMIE"))
+
         return "\n".join(lines)
 
     # ─── Send ────────────────────────────────────────────────────────────
-    async def send_signal(self, sig: TVSignal,
-                          broker_resp: BrokerResponse | None = None) -> None:
+    async def send_signal(
+        self,
+        sig: TVSignal,
+        broker_resp: BrokerResponse | None = None,
+    ) -> Optional[DiscordDelivery]:
         text = self._format(sig, broker_resp)
         url = f"{self.API}/bot{self.bot_token}/sendMessage"
         body = {
@@ -152,6 +159,7 @@ class TelegramNotifier(Notifier):
                                  body_text[:300])
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.error("Telegram send failed: %s", e)
+        return None
 
     async def send_text(self, message: str) -> None:
         url = f"{self.API}/bot{self.bot_token}/sendMessage"

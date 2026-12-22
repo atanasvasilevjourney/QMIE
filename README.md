@@ -1,6 +1,11 @@
-# QMIE — Quant Multi-Asset Intelligence Engine
+# Iskrel Crypto
 
-**Scanner Edition · Crypto-Focused · Manual-Entry**
+**USDT-perp scanner desk · Powered by QMIE engine · Manual entry only**
+
+Iskrel Crypto is the crypto product in the Iskrel family (alongside Iskrel GEX,
+Iskrel Equity, Iskrel COT, and Iskrel Outlook). Under the hood it runs the
+**QMIE** (Quant Multi-Asset Intelligence Engine) scoring stack — unchanged
+Pine parity, webhook payloads, and strategy ids.
 
 A server-side multi-symbol crypto scanner that detects A/A+ trade setups
 in real time and pushes alerts to Discord and Telegram. You execute
@@ -101,7 +106,7 @@ qmie/
 │   ├── baseline.yaml                  frozen live knobs
 │   └── reviews/                       dated one-variable proposals
 ├── .cursor/                           review agent / skill / /qmie-review
-├── web/                               QMIE Desk — cyberpunk React + R3F UI
+├── web/                               Iskrel Crypto desk UI (React + R3F)
 ├── docker/
 │   ├── Dockerfile
 │   └── docker-compose.yml
@@ -139,11 +144,11 @@ cd web && npm install && npm run dev
 
 See [`web/README.md`](web/README.md).
 
-**Do not deploy the scanner to Vercel.** Importing this repo as a Vercel
-project serves an empty site (`404: NOT_FOUND`, status Ready). The scanner
-is Docker (`docs/deployment.md`). Vercel can only host the static desk in
-`web/` after `vercel.json` is on the deployed branch, plus `VITE_QMIE_API`
-pointing at a public FastAPI origin.
+**Do not expect `qmie.vercel.app` to run the scanner.** Production Vercel
+tracks GitHub `master` (no `web/` app) → `404: NOT_FOUND`. The live desk is
+`https://qmie.onrender.com/` (HTML) next to `/health`. Vercel can host
+`web/` only after Production points at a branch that has `vercel.json`.
+See `docs/deployment.md`.
 
 The first 1H or 4H bar close after startup should trigger a scan pass —
 watch the logs (`docker logs -f qmie`) and you'll see the scan

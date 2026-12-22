@@ -20,6 +20,14 @@ class TestProperties:
                      webhook_secret="x")
         assert s.symbols_static == ["BTCUSDT", "ETHUSDT", "SOLUSDT"]
 
+    def test_default_universe_uses_okx_tickers(self):
+        default = Settings.model_fields["scan_symbols"].default
+        assert "POLUSDT" in default
+        assert "RENDERUSDT" in default
+        assert "PEPEUSDT" in default
+        for dead in ("MATICUSDT", "RNDRUSDT", "FETUSDT", "1000PEPEUSDT"):
+            assert dead not in default
+
     def test_timeframes_list_lowercases(self):
         s = Settings(scan_timeframes="1H,4H,1D", webhook_secret="x")
         assert s.timeframes_list == ["1h", "4h", "1d"]
@@ -34,8 +42,24 @@ class TestProperties:
                      webhook_secret="x")
         assert s.webhook_allowlist == ["1.2.3.4", "5.6.7.8"]
 
+    def test_discord_webhook_routes_map(self):
+        s = Settings(
+            webhook_secret="x",
+            discord_webhook_routes=(
+                "tema=https://discord.com/api/webhooks/a/1,"
+                "QMIE-Scanner=https://discord.com/api/webhooks/b/2"
+            ),
+        )
+        m = s.discord_webhook_routes_map
+        assert m["tema"].endswith("/a/1")
+        assert m["qmie-scanner"].endswith("/b/2")
+
 
 class TestValidateRuntime:
+    def test_sig_min_adx_frozen_default(self):
+        s = Settings(webhook_secret="x")
+        assert s.sig_min_adx == 20.0
+
     def test_default_weights_no_warning(self):
         s = Settings(webhook_secret="x")
         warnings = s.validate_runtime()
@@ -68,6 +92,20 @@ class TestValidateRuntime:
         s = Settings(webhook_secret="x", scan_data_source="okx")
         warnings = s.validate_runtime()
         assert not any("DATA_SOURCE" in w for w in warnings)
+
+    def test_binance_tradfi_categories_default(self):
+        s = Settings(webhook_secret="x", scan_data_source="binance")
+        assert s.binance_tradfi_categories == {
+            "stocks", "indices", "metals", "forex",
+        }
+
+    def test_tradfi_categories_ignored_for_okx(self):
+        s = Settings(
+            webhook_secret="x",
+            scan_data_source="okx",
+            scan_binance_tradfi_categories="stocks,metals",
+        )
+        assert s.binance_tradfi_categories == set()
 
     def test_weights_total_property(self):
         s = Settings(webhook_secret="x")

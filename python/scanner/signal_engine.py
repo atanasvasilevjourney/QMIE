@@ -41,6 +41,7 @@ from .indicators import (
     adx, atr, ema, recent_sr_zones, rsi,
     triple_ema_dir, nearest_sr_distance,
 )
+from .range_measures import adr_metrics_for_target
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,10 @@ class ScanResult:
     norm_score:    Optional[float] = None  # ARS lookback ROC %
     ma_ok:         Optional[bool] = None
     force_dispatch: bool = False           # rotation switch: bypass min grade
+    adr_value:     Optional[float] = None  # daily ADR(14) absolute
+    adr_pct:       Optional[float] = None  # ADR / daily close × 100
+    sl_adr:        Optional[float] = None  # |entry − SL| / ADR
+    tp_adr:        Optional[float] = None  # |entry − TP| / ADR
 
 
 @dataclass
@@ -91,6 +96,17 @@ class Weights:
     def total(self) -> int:
         return (self.supertrend + self.ema + self.rsi + self.adx + self.htf +
                 self.sr + self.vol)
+
+
+# Two-vote slice: Triple EMA stack + close vs EMA199 only (no RSI/ADX/HTF/SR/vol bonus).
+WEIGHTS_TMA_EMA199 = Weights(
+    supertrend=20, ema=15, rsi=0, adx=0, htf=0, sr=0, vol=0,
+)
+
+# Full directional stack except HTF alignment (RSI, ADX, S/R, vol bonus kept).
+WEIGHTS_NO_HTF = Weights(
+    supertrend=20, ema=15, rsi=15, adx=15, htf=0, sr=10, vol=5,
+)
 
 
 # Module vote: -1 = sell-side support, 0 = neutral / penalty, +1 = buy-side support
@@ -113,6 +129,9 @@ def compute_signal(
     weights: Weights = Weights(),
     sl_atr_mult: float = 1.5,
     tp_atr_mult: float = 2.5,
+    tma_fast: int = 9,
+    tma_mid: int = 90,
+    tma_slow: int = 199,
 ) -> Optional[ScanResult]:
     """
     Returns a ScanResult on every confirmed bar (even REJECT). Returns
@@ -126,7 +145,9 @@ def compute_signal(
     last_ts = df.index[-1]
 
     # ─── 1. Triple EMA stack (9 / 90 / 199) ──────────────────────────────
-    d1, d2, d3, agreement, e_fast, e_mid, e_slow = triple_ema_dir(close)
+    d1, d2, d3, agreement, e_fast, e_mid, e_slow = triple_ema_dir(
+        close, fast=tma_fast, mid=tma_mid, slow=tma_slow,
+    )
     if len(e_slow) == 0 or pd.isna(e_slow.iloc[-1]):
         return None
     # Direction = sign(agreement); contribution scales with magnitude.
@@ -187,7 +208,9 @@ def compute_signal(
     htf_d, htf_c = 0, 0.0
     if htf_df is not None and len(htf_df) >= 220:
         # On HTF: TMA stack same direction AND close above/below EMA199.
-        _, _, _, htf_agree, _, _, htf_slow = triple_ema_dir(htf_df["close"])
+        _, _, _, htf_agree, _, _, htf_slow = triple_ema_dir(
+            htf_df["close"], fast=tma_fast, mid=tma_mid, slow=tma_slow,
+        )
         if len(htf_slow) and not pd.isna(htf_slow.iloc[-1]):
             htf_close = float(htf_df["close"].iloc[-1])
             htf_above_ema = htf_close > float(htf_slow.iloc[-1])
@@ -264,6 +287,24 @@ def compute_signal(
     else:
         sl = tp = last_close
 
+    adr_value: Optional[float] = None
+    adr_pct_out: Optional[float] = None
+    sl_adr: Optional[float] = None
+    tp_adr: Optional[float] = None
+    if daily_df is not None and len(daily_df) >= 14:
+        adr_m = adr_metrics_for_target(
+            entry=last_close,
+            stop_loss=sl,
+            take_profit=tp,
+            side=side,
+            daily_df=daily_df,
+        )
+        if adr_m is not None:
+            adr_value = round(adr_m.adr_value, 8)
+            adr_pct_out = adr_m.adr_pct
+            sl_adr = round(adr_m.sl_adr, 3) if adr_m.sl_adr is not None else None
+            tp_adr = round(adr_m.tp_adr, 3) if adr_m.tp_adr is not None else None
+
     # ─── Daily trend (EMA199 on 1D — same slow TMA) ──────────────────────
     daily_trend = "unknown"
     if daily_df is not None and len(daily_df) >= 199:
@@ -307,6 +348,10 @@ def compute_signal(
         },
         reason=_explain(side, tma_d, ema_d, rsi_d, adx_d, htf_d, sr_d),
         daily_trend=daily_trend,
+        adr_value=adr_value,
+        adr_pct=adr_pct_out,
+        sl_adr=sl_adr,
+        tp_adr=tp_adr,
     )
 
 

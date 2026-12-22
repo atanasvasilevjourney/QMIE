@@ -20,6 +20,8 @@ from pathlib import Path
 import pandas as pd
 import requests
 
+from scanner.ohlcv_resample import resample_ohlcv
+
 logger = logging.getLogger(__name__)
 
 _BASE_URL = "https://data.binance.vision/data/futures/um/monthly/klines"
@@ -75,6 +77,34 @@ def _download_month(symbol: str, tf: str, year: int, month: int) -> pd.DataFrame
     for col in ["open", "high", "low", "close", "volume"]:
         df[col] = df[col].astype("float64")
     return df[["open", "high", "low", "close", "volume"]]
+
+
+def load_klines_merged(
+    symbol: str,
+    tf: str,
+    start: date,
+    end: date,
+    cache_dir: Path = _DEFAULT_CACHE,
+    *,
+    min_bars: int = 350,
+    fapi_fallback: bool = True,
+) -> pd.DataFrame:
+    """Vision archive first; optional REST merge when history is short."""
+    vision = load_klines(symbol, tf, start, end, cache_dir=cache_dir)
+    if not fapi_fallback or len(vision) >= min_bars:
+        return vision
+    from .fapi_klines import load_klines_fapi
+
+    rest = load_klines_fapi(symbol, tf, start, end)
+    if rest.empty:
+        return vision
+    if vision.empty:
+        return rest
+    merged = pd.concat([vision, rest])
+    merged = merged[~merged.index.duplicated(keep="first")].sort_index()
+    start_ts = pd.Timestamp(start, tz="UTC")
+    end_ts = pd.Timestamp(end, tz="UTC") + pd.Timedelta(days=1) - pd.Timedelta(milliseconds=1)
+    return merged.loc[start_ts:end_ts]
 
 
 def load_klines(
@@ -147,17 +177,3 @@ def load_tf_ohlcv(
             )
             return resample_ohlcv(src, "1D"), "4h->1D"
     return df, "native"
-
-
-def resample_ohlcv(df: pd.DataFrame, rule: str) -> pd.DataFrame:
-    """
-    Resample OHLCV DataFrame to a lower frequency.
-    rule: pandas offset alias e.g. '4h', '1D'
-    """
-    return df.resample(rule, label="left", closed="left").agg({
-        "open": "first",
-        "high": "max",
-        "low": "min",
-        "close": "last",
-        "volume": "sum",
-    }).dropna()

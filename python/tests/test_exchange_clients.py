@@ -16,7 +16,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pandas as pd
 import pytest
 
-from scanner.exchange_clients import BinanceClient, BybitClient, OkxClient, get_client
+from scanner.exchange_clients import (
+    BinanceClient, BybitClient, OkxClient, _okx_inst, get_client,
+)
 
 
 # ────── Helpers to fake aiohttp responses ───────────────────────────────
@@ -108,6 +110,24 @@ class TestBinance:
         c = BinanceClient()
         with pytest.raises(ValueError, match="unsupported timeframe"):
             await c.fetch_klines("BTCUSDT", "37s")
+
+    async def test_418_registers_ban_until(self):
+        c = BinanceClient(min_request_interval_sec=0)
+        ban_msg = (
+            '{"code":-1003,"msg":"Way too many requests; IP banned until '
+            '1797974274560. Please use the websocket for live updates."}'
+        )
+        fake = _FakeSession([_FakeResp(418, ban_msg)])
+
+        class _TextResp(_FakeResp):
+            async def text(self):
+                return ban_msg
+
+        fake = _FakeSession([_TextResp(418, ban_msg)])
+        with patch.object(c, "_s", AsyncMock(return_value=fake)):
+            with pytest.raises(RuntimeError, match="HTTP 418"):
+                await c.fetch_klines("BTCUSDT", "1h")
+        assert c.is_rate_limited()
 
     async def test_strips_perp_dot_p_suffix(self, kline_payload):
         c = BinanceClient()
@@ -264,6 +284,36 @@ class TestOkx:
         assert df.index.tz is not None
         assert fake.calls[0][1]["instId"] == "BTC-USDT-SWAP"
         assert fake.calls[0][1]["bar"] == "1H"
+
+    async def test_rebrand_aliases_matic_and_rndr(self, candle_payload):
+        c = OkxClient()
+        fake = _FakeSession([
+            _FakeResp(200, candle_payload),
+            _FakeResp(200, candle_payload),
+        ])
+        with patch.object(c, "_s", AsyncMock(return_value=fake)):
+            await c.fetch_klines("MATICUSDT", "1h", limit=10)
+            await c.fetch_klines("RNDRUSDT", "4h", limit=10)
+        assert fake.calls[0][1]["instId"] == "POL-USDT-SWAP"
+        assert fake.calls[1][1]["instId"] == "RENDER-USDT-SWAP"
+
+    async def test_pol_and_render_native_ids(self, candle_payload):
+        c = OkxClient()
+        fake = _FakeSession([
+            _FakeResp(200, candle_payload),
+            _FakeResp(200, candle_payload),
+        ])
+        with patch.object(c, "_s", AsyncMock(return_value=fake)):
+            await c.fetch_klines("POLUSDT", "1h", limit=10)
+            await c.fetch_klines("RENDERUSDT", "1h", limit=10)
+        assert fake.calls[0][1]["instId"] == "POL-USDT-SWAP"
+        assert fake.calls[1][1]["instId"] == "RENDER-USDT-SWAP"
+
+    def test_1000pepe_not_aliased_to_pepe(self):
+        # Different contract scale — never map onto OKX PEPE-USDT-SWAP.
+        assert _okx_inst("1000PEPEUSDT") == "1000PEPE-USDT-SWAP"
+        assert _okx_inst("PEPEUSDT") == "PEPE-USDT-SWAP"
+        assert _okx_inst("FETUSDT") == "FET-USDT-SWAP"
 
     async def test_4xx_raises(self):
         c = OkxClient()

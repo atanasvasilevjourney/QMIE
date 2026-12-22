@@ -12,6 +12,7 @@ from journal import (
     close_fill,
     create_fill,
     drift_message,
+    infer_exit_reason,
     outcome_from_close,
     outcome_from_r,
     realized_r,
@@ -45,6 +46,21 @@ def test_outcome_from_r():
     assert outcome_from_r(1.5, True) == "WIN"
     assert outcome_from_r(-1.0, True) == "LOSS"
     assert outcome_from_r(0.0, True) == "LOSS"
+
+
+def test_infer_exit_reason_take_profit_short():
+    assert (
+        infer_exit_reason("SELL", 45180.0, 46695.0, 45182.0)
+        == "take_profit"
+    )
+
+
+def test_infer_exit_reason_stop_short():
+    assert infer_exit_reason("SELL", 46695.0, 46695.0, 45182.0) == "stop_loss"
+
+
+def test_infer_exit_reason_manual():
+    assert infer_exit_reason("BUY", 101.0, 95.0, 110.0) == "manual"
 
 
 def test_drift_message_below_min_fills():
@@ -169,3 +185,23 @@ class TestDatabaseJournal:
         assert all_stats["closed"] == 2
         assert all_stats["wins"] == 1
         assert all_stats["win_pct"] == 50.0
+
+    async def test_journal_stats_splits_source_and_tf(self, db: Database):
+        h1 = await db.insert_signal(_sig(bar_time=11, timeframe="1h", symbol="BTCUSDT"))
+        h4 = await db.insert_signal(_sig(bar_time=12, timeframe="4h", symbol="ETHUSDT"))
+        await db.insert_fill(
+            signal_id=h1, fill_price=100.0, size=1.0, exit_price=110.0,
+            notes="paper auto-fill", realized_r=2.0, outcome="WIN", pnl=10.0,
+            source="paper",
+        )
+        await create_fill(db, JournalCreate(
+            signal_id=h4, fill_price=100.0, size=1.0, exit_price=90.0,
+        ))
+        stats = await db.journal_stats(grades=("A+", "A"))
+        assert stats["closed"] == 2
+        assert stats["by_source"]["paper"] == 1
+        assert stats["by_source"]["manual"] == 1
+        assert stats["by_timeframe"].get("1h") == 1
+        assert stats["by_timeframe"].get("4h") == 1
+        assert stats["manual_4h_closed"] == 1
+        assert stats["pooled"] is True

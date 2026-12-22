@@ -1,0 +1,47 @@
+# Frozen TEMA measurement — default SCAN_SYMBOLS crypto perps (backtest only).
+# Matches docs/backtest-baseline.md protocol (Vision data, walk-forward).
+name: tema-crypto-standard
+engine: qmie-7component-tema
+description: >
+  Seven-component TEMA on liquid USDT-M perps. Use as the control strategy
+  before applying the same engine to TradFi (strategy/tema-tradfi.yaml).
+
+universe:
+  type: flat
+  symbols:
+    - BTCUSDT
+    - ETHUSDT
+    - SOLUSDT
+    - BNBUSDT
+    - XRPUSDT
+    - DOGEUSDT
+    - ADAUSDT
+    - AVAXUSDT
+    - LINKUSDT
+    - DOTUSDT
+
+windows:
+  default:
+    start: "2024-01-01"
+    split: "2025-01-01"
+    # end: omitted → yesterday at run time
+
+timeframes:
+  - 1h
+  - 4h
+
+gates:
+  min_adx: 20
+  min_atr_pct: 0.4
+  max_atr_pct: 4.0
+
+report_grades:
+  - A+
+  - A
+
+outputs:
+  parquet: crypto_standard_latest.parquet
+  doc: docs/backtest-crypto-standard.md
+
+cli: python -m backtest.strategy_run --spec strategy/tema-crypto-standard.yaml
+fetch: python -m backtest.fetch_data --spec strategy/tema-crypto-standard.yaml

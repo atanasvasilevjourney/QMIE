@@ -1,0 +1,36 @@
+# QMIE Channel strategies v1 — Donchian + EMA + ATR (signal-only)
+# Breakout: close outside prior Donchian; optional compression + MA filter.
+# Mean reversion: stretch from EMA in ATR units, then revert toward MA.
+
+features:
+  donchian_len: 20
+  ema_len: 50
+  atr_len: 14
+  adx_len: 14
+
+breakout:
+  ma_filter: true
+  cross_only: true   # fire only on first close outside Donchian (not every bar outside)
+  require_compression: false
+  max_width_atr: 4.0   # prior bar Donchian width / ATR (when require_compression)
+
+mean_reversion:
+  stretch_atr: 2.0     # |close-ema|/atr on prior bar to arm
+
+envelope:
+  smooth: 20
+  width: 2.3
+  sl_pad_atr: 0.1
+  touch_tol_atr: 0.05
+  require_green: true
+  require_capitulation: true
+  require_prev_below_mid: true
+
+gates:
+  min_atr_pct: 0.15
+  max_atr_pct: 6.0
+  min_adx: 0.0
+
+risk:
+  stop_atr_mult: 1.5
+  tp_atr_mult: 2.0

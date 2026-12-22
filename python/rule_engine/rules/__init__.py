@@ -1,0 +1,1 @@
+"""Built-in rule strategies (TEMA-independent)."""

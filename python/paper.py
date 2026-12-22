@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
+from collections.abc import Awaitable, Callable
 from typing import Any, Optional
 
 import pandas as pd
@@ -101,11 +102,15 @@ class PaperBook:
         enabled: bool = True,
         notional_usdt: float = 1000.0,
         notify_exits: bool = False,
+        on_fill_closed: Optional[
+            Callable[[dict[str, Any]], Awaitable[None]]
+        ] = None,
     ):
         self.db = db
         self.enabled = enabled
         self.notional_usdt = notional_usdt
         self.notify_exits = notify_exits
+        self.on_fill_closed = on_fill_closed
 
     async def open_entry(self, signal_id: int) -> Optional[dict[str, Any]]:
         if not self.enabled or not signal_id:
@@ -185,6 +190,11 @@ class PaperBook:
             reason=reason,
             bar_time=bar_time,
         )
+        if self.notify_exits and self.on_fill_closed is not None:
+            try:
+                await self.on_fill_closed(closed)
+            except Exception:
+                logger.exception("fill close notify failed (non-fatal)")
         return closed
 
     async def mark_from_bars(
