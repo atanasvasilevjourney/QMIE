@@ -1,31 +1,40 @@
-# TradFi + BTC walk-forward (TEMA 7-component)
+# tema-tradfi walk-forward (TEMA 7-component)
 
-Frozen measurement for **BTC control** + **Binance TradFi USDT perps**. Same engine as [`docs/backtest-baseline.md`](backtest-baseline.md). Do not retune `W_*` on this sample.
+Apply the crypto-standard TEMA walk-forward to TradFi. BTC group uses the long window as control; TradFi group uses post-listing dates.
 
-**Strategy slice:** trend-following TEMA **4h** only (same as crypto OOS proposal). TradFi listings are young — treat symbol-level OOS tables as **directional**, not definitive, until Vision history lengthens. Live scanner path: `strategy/tradfi-btc.yaml`.
+Engine: `qmie-7component-tema`. End date: **2026-12-21**. Do not retune `W_*` on this sample.
 
 ## Command
 
 ```bash
 cd python
-python -m backtest.tradfi_run --tf 4h \
-  --btc-start 2024-01-01 --btc-split 2025-01-01 \
-  --tradfi-start 2025-12-01 --tradfi-split 2026-01-01 \
-  --min-adx 20.0 --min-atr-pct 0.4 --max-atr-pct 4.0
+python -m backtest.strategy_run --spec python/strategy/tema-tradfi.yaml
+```
+
+Prefetch data only:
+
+```bash
+python -m backtest.fetch_data --spec python/strategy/tema-tradfi.yaml
 ```
 
 ## Data coverage
 
-| Symbol/TF | Bars loaded |
+| Symbol/TF | Bars |
 |---|---:|
+| AMZNUSDT/4h | 1767 |
 | BTCUSDT/4h | 6390 |
+| GOOGLUSDT/4h | 1497 |
 | NVDAUSDT/4h | 1497 |
 | QQQUSDT/4h | 1431 |
 | SPYUSDT/4h | 1431 |
 | TSLAUSDT/4h | 1839 |
+| USDBRLUSDT/4h | 423 |
+| XAGUSDT/4h | 1966 |
 | XAUUSDT/4h | 2128 |
 
-Raw signals: 4860 · After ATR/ADX gates: 3826
+Raw signals: 6517 · After gates: 5222
+
+Gates: ADX≥20.0, ATR% 0.4–4.0
 
 ## By symbol (OOS, grades A+/A)
 
@@ -43,6 +52,14 @@ grade  signals  closed  win_pct  avg_rr  expectancy_r  profit_factor   sqn
 grade  signals  closed  win_pct  avg_rr  expectancy_r  profit_factor   sqn
    A+        6       6     33.3    1.67        -0.111           0.83 -0.20
     A       46      46     43.5    1.67         0.160           1.28  0.81
+```
+
+### XAGUSDT OOS (≥ 2026-01-01)
+
+```
+grade  signals  closed  win_pct  avg_rr  expectancy_r  profit_factor  sqn
+   A+       26      26     57.7    1.67         0.539           2.27 2.04
+    A       53      53     47.2    1.67         0.258           1.49 1.40
 ```
 
 ### SPYUSDT OOS (≥ 2026-01-01)
@@ -74,12 +91,35 @@ grade  signals  closed  win_pct  avg_rr  expectancy_r  profit_factor  sqn
     A        6       6      0.0    1.67          -1.0            0.0  0.0
 ```
 
-## Combined OOS (BTC split vs TradFi split per row)
+### AMZNUSDT OOS (≥ 2026-01-01)
 
-### All A/A+ OOS
+```
+grade  signals  closed  win_pct  avg_rr  expectancy_r  profit_factor   sqn
+   A+        1       1      0.0    1.67        -1.000           0.00  0.00
+    A       15      15      6.7    1.67        -0.822           0.12 -4.62
+```
+
+### GOOGLUSDT OOS (≥ 2026-01-01)
+
+```
+grade  signals  closed  win_pct  avg_rr  expectancy_r  profit_factor   sqn
+   A+        2       2      0.0    1.67        -1.000           0.00  0.00
+    A       16      16     12.5    1.67        -0.667           0.24 -2.93
+```
+
+### USDBRLUSDT OOS (≥ 2026-01-01)
 
 ```
 grade  signals  closed  win_pct  avg_rr  expectancy_r  profit_factor  sqn
-   A+       81      80     37.5    1.67         0.000           1.00 0.00
-    A      259     258     48.8    1.67         0.302           1.59 3.64
+    A        1       1      0.0    1.67          -1.0            0.0  0.0
+```
+
+## Combined OOS (per-symbol split)
+
+### All A+/A OOS
+
+```
+grade  signals  closed  win_pct  avg_rr  expectancy_r  profit_factor  sqn
+   A+      110     109     41.3    1.67         0.101           1.17 0.80
+    A      344     343     44.9    1.67         0.197           1.36 2.75
 ```

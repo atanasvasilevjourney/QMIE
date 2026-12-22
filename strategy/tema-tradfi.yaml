@@ -1,0 +1,47 @@
+# TEMA on Binance TradFi USDT perps + BTC anchor (backtest only).
+# Same engine and gates as tema-crypto-standard; shorter TradFi history.
+name: tema-tradfi
+engine: qmie-7component-tema
+description: >
+  Apply the crypto-standard TEMA walk-forward to TradFi. BTC group uses the
+  long window as control; TradFi group uses post-listing dates.
+
+universe:
+  type: grouped
+  groups:
+    - id: btc_anchor
+      symbols: [BTCUSDT]
+      start: "2024-01-01"
+      split: "2025-01-01"
+    - id: tradfi
+      symbols:
+        - XAUUSDT
+        - XAGUSDT
+        - SPYUSDT
+        - QQQUSDT
+        - NVDAUSDT
+        - TSLAUSDT
+        - AMZNUSDT
+        - GOOGLUSDT
+        - USDBRLUSDT
+      start: "2025-12-01"
+      split: "2026-01-01"
+
+timeframes:
+  - 4h
+
+gates:
+  min_adx: 20
+  min_atr_pct: 0.4
+  max_atr_pct: 4.0
+
+report_grades:
+  - A+
+  - A
+
+outputs:
+  parquet: tradfi_latest.parquet
+  doc: docs/tradfi-backtest-baseline.md
+
+cli: python -m backtest.strategy_run --spec strategy/tema-tradfi.yaml
+fetch: python -m backtest.fetch_data --spec strategy/tema-tradfi.yaml

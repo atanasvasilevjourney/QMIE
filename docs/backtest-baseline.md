@@ -7,7 +7,7 @@ the canonical table.
 **Do not retune `W_*` or EMA lengths on this sample.** The one-variable
 proposal after this run is in [`strategy/reviews/2026-08-17.md`](../strategy/reviews/2026-08-17.md).
 
-TradFi + BTC control slice (shorter history): [`tradfi-backtest-baseline.md`](tradfi-backtest-baseline.md) · `python -m backtest.tradfi_run`.
+YAML strategies: [`strategy/tema-crypto-standard.yaml`](../strategy/tema-crypto-standard.yaml) · [`backtest-crypto-standard.md`](backtest-crypto-standard.md). TradFi: [`tema-tradfi.yaml`](../strategy/tema-tradfi.yaml) · [`tradfi-backtest-baseline.md`](tradfi-backtest-baseline.md). CLI: `python -m backtest.strategy_run --spec strategy/tema-crypto-standard.yaml`.
 
 ## Engine identity
 
