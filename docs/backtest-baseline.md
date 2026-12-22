@@ -7,6 +7,8 @@ the canonical table.
 **Do not retune `W_*` or EMA lengths on this sample.** The one-variable
 proposal after this run is in [`strategy/reviews/2026-08-17.md`](../strategy/reviews/2026-08-17.md).
 
+TradFi + BTC control slice (shorter history): [`tradfi-backtest-baseline.md`](tradfi-backtest-baseline.md) · `python -m backtest.tradfi_run`.
+
 ## Engine identity
 
 | Field | Value |
