@@ -13,7 +13,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-ENGINES = ("tema", "channel", "envelope", "rule", "overlay", "adr_range", "coil")
+ENGINES = ("tema", "channel", "envelope", "rule", "overlay", "adr_range", "coil", "prop")
 
 
 def _run_tema(rest: list[str]) -> int:
@@ -59,6 +59,12 @@ def _run_coil(rest: list[str]) -> int:
     return 0
 
 
+def _run_prop(rest: list[str]) -> int:
+    from backtest import prop_mc
+
+    return prop_mc.main(rest)
+
+
 def _cmd_list(_: argparse.Namespace) -> int:
     root = Path(__file__).resolve().parent
     print("Iskrel backtest engines (python -m backtest.platform <engine> ...)")
@@ -71,6 +77,7 @@ def _cmd_list(_: argparse.Namespace) -> int:
     print("Overlay:  KovaView gates on TEMA slice (overlay_run)")
     print("Adr_range: ATR% + ADR target rule ablation (adr_range_run)")
     print("Coil:     radar coil + TEMA book sim (coil_tema_book)")
+    print("Prop:     Breakout Turbo Monte Carlo (prop_mc)")
     print(f"\nParquet results: {root / 'results'}")
     return 0
 
@@ -97,6 +104,7 @@ def main(argv: list[str] | None = None) -> int:
         "overlay": _run_overlay,
         "adr_range": _run_adr_range,
         "coil": _run_coil,
+        "prop": _run_prop,
     }
     return dispatch[args.engine](rest)
 

@@ -238,6 +238,9 @@ without LangGraph, MACD ensembles, or a broker. See
 
 Backtest QMIE signals with `python -m backtest.run`, not MCP
 `backtest_strategy`. Details: [`docs/tradingview-mcp.md`](docs/tradingview-mcp.md).
+Breakout Turbo $5k Monte Carlo (TEMA 4h A+ and Channel 15m/1h):
+`python -m backtest.prop_mc`. Write-up:
+[`docs/prop-mc-breakout-turbo.md`](docs/prop-mc-breakout-turbo.md).
 
 The volatility filter (`SIG_MIN_ATR_PCT` / `SIG_MAX_ATR_PCT`) suppresses
 both dead-quiet and chaos regimes — leave defaults unless you have a
