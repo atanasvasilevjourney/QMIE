@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from backtest.data_loader import resample_ohlcv
+from scanner.ohlcv_resample import resample_ohlcv
 from scanner.indicators import adx, atr, rsi
 
 from long_vol.config import FeaturesConfig

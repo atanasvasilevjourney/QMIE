@@ -24,7 +24,10 @@ match Pine's `barstate.isconfirmed` semantics.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import re
+import time
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -95,10 +98,79 @@ class ExchangeClient(ABC):
 class BinanceClient(ExchangeClient):
     name = "binance"
     BASE = "https://fapi.binance.com"
+    _BAN_RE = re.compile(r"banned until (\d+)", re.IGNORECASE)
 
-    def __init__(self, *, timeout: float = 10.0):
+    def __init__(self, *, timeout: float = 10.0, min_request_interval_sec: float = 0.15):
         self.timeout = timeout
+        self._min_interval = max(0.0, float(min_request_interval_sec))
         self._session: aiohttp.ClientSession | None = None
+        self._pace_lock = asyncio.Lock()
+        self._last_request_at: float = 0.0
+        # Wall-clock seconds (from Binance "banned until" ms) when REST is allowed again.
+        self._ban_until_wall: float = 0.0
+
+    def is_rate_limited(self) -> bool:
+        return time.time() < self._ban_until_wall
+
+    def _register_ban(self, text: str) -> None:
+        m = self._BAN_RE.search(text or "")
+        if m:
+            try:
+                until_ms = int(m.group(1))
+                self._ban_until_wall = max(self._ban_until_wall, until_ms / 1000.0)
+            except ValueError:
+                pass
+
+    async def _pace(self) -> None:
+        """Serialize Binance REST and respect min spacing + IP ban cooldown."""
+        async with self._pace_lock:
+            now = time.time()
+            if now < self._ban_until_wall:
+                wait = self._ban_until_wall - now
+                if wait > 0:
+                    logger.warning(
+                        "Binance REST cooling down %.0fs (IP ban / rate limit)",
+                        wait,
+                    )
+                    await asyncio.sleep(min(wait, 300.0))
+            if self._min_interval > 0 and self._last_request_at > 0:
+                gap = self._min_interval - (time.time() - self._last_request_at)
+                if gap > 0:
+                    await asyncio.sleep(gap)
+            self._last_request_at = time.time()
+
+    async def _get_json(
+        self,
+        url: str,
+        *,
+        params: dict[str, Any] | None = None,
+        label: str = "Binance REST",
+    ) -> Any:
+        await self._pace()
+        s = await self._s()
+        last_err: Exception | None = None
+        for attempt in (1, 2):
+            try:
+                async with s.get(url, params=params) as resp:
+                    text = await resp.text()
+                    if resp.status in (418, 429) or (
+                        resp.status >= 400 and "too many requests" in text.lower()
+                    ):
+                        self._register_ban(text)
+                        raise RuntimeError(
+                            f"{label} HTTP {resp.status}: {text[:200]}")
+                    if resp.status >= 500:
+                        last_err = RuntimeError(f"{label} HTTP {resp.status}")
+                        await asyncio.sleep(0.25 * attempt)
+                        continue
+                    if resp.status >= 400:
+                        raise RuntimeError(f"{label} HTTP {resp.status}: {text[:200]}")
+                    return json.loads(text) if text else {}
+            except (aiohttp.ClientConnectionError, asyncio.TimeoutError) as e:
+                last_err = e
+                await asyncio.sleep(0.25 * attempt)
+                continue
+        raise last_err if last_err else RuntimeError(f"{label}: unknown failure")
 
     async def _s(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
@@ -119,30 +191,11 @@ class BinanceClient(ExchangeClient):
         sym = symbol.upper().replace(".P", "")
         url = f"{self.BASE}/fapi/v1/klines"
         params = {"symbol": sym, "interval": tf, "limit": min(limit, 1500)}
-
-        s = await self._s()
-        last_err: Exception | None = None
-        for attempt in (1, 2):
-            try:
-                async with s.get(url, params=params) as resp:
-                    if resp.status >= 500:
-                        # Transient → retry once
-                        last_err = RuntimeError(
-                            f"Binance klines {sym}/{tf} HTTP {resp.status}")
-                        await asyncio.sleep(0.25 * attempt)
-                        continue
-                    if resp.status >= 400:
-                        text = await resp.text()
-                        raise RuntimeError(
-                            f"Binance klines {sym}/{tf} HTTP {resp.status}: {text[:200]}")
-                    data = await resp.json()
-                    break
-            except (aiohttp.ClientConnectionError, asyncio.TimeoutError) as e:
-                last_err = e
-                await asyncio.sleep(0.25 * attempt)
-                continue
-        else:
-            raise last_err if last_err else RuntimeError("Binance klines: unknown failure")
+        data = await self._get_json(
+            url,
+            params=params,
+            label=f"Binance klines {sym}/{tf}",
+        )
 
         # Schema: [openTime, open, high, low, close, volume, closeTime, ...]
         if not data:
@@ -166,13 +219,7 @@ class BinanceClient(ExchangeClient):
     async def fetch_exchange_info(self) -> list[dict[str, Any]]:
         """Return raw ``symbols`` array from ``/fapi/v1/exchangeInfo``."""
         url = f"{self.BASE}/fapi/v1/exchangeInfo"
-        s = await self._s()
-        async with s.get(url) as resp:
-            if resp.status >= 400:
-                text = await resp.text()
-                raise RuntimeError(
-                    f"Binance exchangeInfo HTTP {resp.status}: {text[:200]}")
-            payload = await resp.json()
+        payload = await self._get_json(url, label="Binance exchangeInfo")
         rows = payload.get("symbols")
         if not isinstance(rows, list):
             return []
@@ -196,11 +243,9 @@ class BinanceClient(ExchangeClient):
         if top_n <= 0:
             return []
         url = f"{self.BASE}/fapi/v1/ticker/24hr"
-        s = await self._s()
-        async with s.get(url) as resp:
-            if resp.status >= 400:
-                raise RuntimeError(f"Binance ticker HTTP {resp.status}")
-            data = await resp.json()
+        data = await self._get_json(url, label="Binance ticker/24hr")
+        if not isinstance(data, list):
+            return []
 
         # USDT-margined perps only
         rows = []
@@ -219,28 +264,10 @@ class BinanceClient(ExchangeClient):
         """Fetch current mark price + funding rate via /fapi/v1/premiumIndex."""
         url = f"{self.BASE}/fapi/v1/premiumIndex"
         params = {"symbol": symbol.upper().replace(".P", "")}
-        sess = await self._s()
-        last_err: Exception | None = None
-        for attempt in (1, 2):
-            try:
-                async with sess.get(url, params=params) as r:
-                    if r.status >= 500:
-                        last_err = RuntimeError(
-                            f"Binance premiumIndex HTTP {r.status}")
-                        await asyncio.sleep(0.25 * attempt)
-                        continue
-                    if r.status >= 400:
-                        text = await r.text()
-                        raise RuntimeError(
-                            f"Binance premiumIndex HTTP {r.status}: {text[:200]}")
-                    data = await r.json()
-                    return data if isinstance(data, dict) else {}
-            except (aiohttp.ClientConnectionError, asyncio.TimeoutError) as e:
-                last_err = e
-                await asyncio.sleep(0.25 * attempt)
-                continue
-        raise last_err if last_err else RuntimeError(
-            "Binance premiumIndex: unknown failure")
+        data = await self._get_json(
+            url, params=params, label="Binance premiumIndex",
+        )
+        return data if isinstance(data, dict) else {}
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -469,10 +496,18 @@ class OkxClient(ExchangeClient):
 
 
 # ═══════════════════════════════════════════════════════════════════════
-def get_client(source: str, *, timeout: float = 10.0) -> ExchangeClient:
+def get_client(
+    source: str,
+    *,
+    timeout: float = 10.0,
+    binance_min_request_interval_sec: float = 0.15,
+) -> ExchangeClient:
     s = source.lower().strip()
     if s == "binance":
-        return BinanceClient(timeout=timeout)
+        return BinanceClient(
+            timeout=timeout,
+            min_request_interval_sec=binance_min_request_interval_sec,
+        )
     if s == "bybit":
         return BybitClient(timeout=timeout)
     if s == "okx":

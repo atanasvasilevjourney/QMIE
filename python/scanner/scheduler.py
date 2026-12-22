@@ -28,7 +28,7 @@ from models import Side
 
 from .allocator import AllocConfig, AllocationPlan, allocate
 from .dispatcher import SignalDispatcher, trend_start_to_tvsignal
-from .exchange_clients import ExchangeClient
+from .exchange_clients import BinanceClient, ExchangeClient
 from .radar import (
     RadarConfig,
     RadarSnapshot,
@@ -88,6 +88,8 @@ class ScannerScheduler:
         radar_cfg: Optional[RadarConfig] = None,
         radar_enabled: bool = True,
         radar_dispatch_trend_start: bool = True,
+        radar_max_concurrency: int = 2,
+        radar_warmup_delay_sec: int = 45,
         long_vol_enabled: bool = False,
         long_vol_notify: bool = True,
         long_vol_cfg: object | None = None,
@@ -148,6 +150,8 @@ class ScannerScheduler:
         self.weights = weights
         self.loop_interval = loop_interval_sec
         self.sem = asyncio.Semaphore(max_concurrency)
+        self.radar_sem = asyncio.Semaphore(max(1, radar_max_concurrency))
+        self.radar_warmup_delay_sec = max(0, int(radar_warmup_delay_sec))
         self.sig_min_atr_pct = sig_min_atr_pct
         self.sig_max_atr_pct = sig_max_atr_pct
         self.sig_min_adx = sig_min_adx
@@ -325,11 +329,16 @@ class ScannerScheduler:
         # Silent warm-up so GET /radar is useful before the next UTC midnight.
         if self.radar_enabled and not self._radar_warmup_done:
             self._radar_warmup_done = True
-            try:
-                await self._radar_pass(notify=False, mark_seen=True)
-            except Exception:
-                logger.exception("Trend Radar warm-up failed (will retry on next close)")
-                self.stats["radar_errors"] += 1
+            asyncio.create_task(self._radar_warmup_task())
+
+    async def _radar_warmup_task(self) -> None:
+        if self.radar_warmup_delay_sec > 0:
+            await asyncio.sleep(self.radar_warmup_delay_sec)
+        try:
+            await self._radar_pass(notify=False, mark_seen=True)
+        except Exception:
+            logger.exception("Trend Radar warm-up failed (will retry on next close)")
+            self.stats["radar_errors"] += 1
 
     async def stop(self) -> None:
         self._stop.set()
@@ -1302,7 +1311,9 @@ class ScannerScheduler:
             t0 = time.time()
 
             async def one(sym: str) -> tuple[str, Optional[RadarRow], list[dict[str, Any]], Optional[str]]:
-                async with self.sem:
+                if isinstance(self.client, BinanceClient) and self.client.is_rate_limited():
+                    return sym, None, [], "rate_limited"
+                async with self.radar_sem:
                     try:
                         df = await self.client.fetch_klines(
                             sym, "1d", limit=cfg.kline_limit,
@@ -1333,8 +1344,13 @@ class ScannerScheduler:
                 else:
                     failed.append(sym)
                     self.stats["radar_errors"] += 1
-                    if err and err != "too_short_or_empty":
+                    if err and err not in ("too_short_or_empty", "rate_limited"):
                         logger.warning("radar %s failed: %s", sym, err)
+                    elif err == "rate_limited" and len(failed) == 1:
+                        logger.warning(
+                            "Trend Radar: Binance REST rate-limited; "
+                            "deferring remaining symbols to next pass",
+                        )
 
             # Total failure: keep previous snapshot (do not publish empty).
             if not rows:

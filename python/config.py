@@ -99,6 +99,8 @@ class Settings(BaseSettings):
     # Public REST. No auth needed for klines.
     scan_data_timeout_sec: float = 10.0
     scan_max_concurrency:  int = 8
+    # Min seconds between Binance fapi REST calls (shared client). Prevents 418 IP bans.
+    scan_binance_min_interval_sec: float = 0.15
 
     # Min grade to ALERT on. REJECT/C/B can be set if you want noisier flow.
     scan_min_alert_grade: str = "A"        # A+ | A | B | C | REJECT
@@ -178,6 +180,10 @@ class Settings(BaseSettings):
     radar_dispatch_trend_start: bool = True
     # Replay last N closed 1D bars on each radar pass so a missed coil-UP is not lost
     radar_setup_lookback_bars: int = 7
+    # Daily radar: separate cap so 250+ symbol universe does not burst REST with TEMA.
+    radar_max_concurrency: int = 2
+    # Seconds after boot before radar warm-up (lets first bar-close scans settle).
+    radar_warmup_delay_sec: int = 45
 
     # ─── Long-vol breakout (15m VWAP + Donchian; signal-only) ───────────
     long_vol_enabled: bool = False
