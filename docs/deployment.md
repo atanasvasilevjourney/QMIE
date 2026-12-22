@@ -96,7 +96,7 @@ Minimum for Discord alerts:
 |---|---|
 | `DISCORD_WEBHOOK_URL` | Channel webhook |
 | `WEBHOOK_SECRET` | 64 hex chars if you use `POST /webhook` |
-| `SCAN_DATA_SOURCE` | `binance` (default) or `bybit` |
+| `SCAN_DATA_SOURCE` | `binance` (default), `okx`, or `bybit`. Binance fail-fasts on HTTP 418 IP bans and falls back to OKX for crypto. |
 | `REDIS_URL` | `redis://redis:6379/0` in Compose — **set this in production** or a restart can re-fire the last bar |
 
 Optional: `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`, `SCAN_MIN_ALERT_GRADE`, `W_*` (sum ~100), `SIG_MIN_ADX`, `SIG_FUNDING_RATE_THRESHOLD`, `SIG_MAX_SIGNALS_PER_SYMBOL_PER_DAY`.

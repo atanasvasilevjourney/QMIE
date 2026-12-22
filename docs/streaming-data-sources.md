@@ -74,8 +74,13 @@ OKX already covers the “Cloud VM needs USDT-perp OHLCV” hole with
 
 1. **Do not stream ticks into the score.** Keep closed-bar REST.
 2. **Pine path:** Binance USDT-M REST when the operator’s network allows it.
+   `BinanceClient` fail-fasts on an IP ban (no 300s sleep) and falls back
+   to OKX SWAP for crypto klines, funding, and top-volume. TradFi symbols
+   stay Binance-only.
 3. **This Cloud VM:** `SCAN_DATA_SOURCE=okx` (session env; do not write
    `.env` unless you confirm). Confirm still on `quant_visualizer.pine`.
+   After the fallback ships, live Render can return to `binance` so TradFi
+   resumes; OKX covers crypto while fapi is banned.
 4. **Hyperliquid:** reachable here, wrong product for QMIE scoring.
    Do not integrate the HL trading API.
 5. Desk `Sync: desk API unreachable` is **Vite `/qmie` → :8080`**, not

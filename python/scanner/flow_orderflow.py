@@ -172,7 +172,12 @@ async def build_orderflow_payload(
 
     realized: list[dict[str, Any]] = []
     liq_source = "unavailable"
-    if isinstance(client, BinanceClient) and last_mark and last_mark > 0:
+    if (
+        isinstance(client, BinanceClient)
+        and not client.is_rate_limited()
+        and last_mark
+        and last_mark > 0
+    ):
         try:
             realized = await _binance_force_orders(client, sym)
             liq_source = "binance_force_orders"

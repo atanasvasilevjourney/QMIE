@@ -124,7 +124,7 @@ async def _load_bars(
 ) -> tuple[pd.DataFrame, pd.Series, str]:
     """Closed bars plus a delta series. ``delta_source`` is taker or proxy."""
     sym = symbol.upper().replace(".P", "")
-    if isinstance(client, BinanceClient):
+    if isinstance(client, BinanceClient) and not client.is_rate_limited():
         from . import exchange_clients as ec
 
         tf = ec._BINANCE_TF.get(timeframe.lower())
@@ -237,8 +237,12 @@ async def flow_row_for_symbol(
     oi_now: float | None = None
     oi_chg: float | None = None
     try:
-        if isinstance(client, BinanceClient):
+        if isinstance(client, BinanceClient) and not client.is_rate_limited():
             oi_now, oi_chg = await _binance_oi(client, sym)
+        elif isinstance(client, BinanceClient) and client.has_okx_fallback():
+            fallback = client.okx_fallback_client()
+            if fallback is not None:
+                oi_now, oi_chg = await _okx_oi(fallback, sym)
         elif isinstance(client, OkxClient):
             oi_now, oi_chg = await _okx_oi(client, sym)
         elif isinstance(client, BybitClient):
