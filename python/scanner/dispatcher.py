@@ -25,6 +25,7 @@ from notifier_delivery import DiscordDelivery
 from notifiers.base import Notifier
 from security import IdempotencyStore
 
+from .asset_classify import infer_asset_class
 from .signal_engine import ScanResult
 
 logger = logging.getLogger(__name__)
@@ -170,7 +171,7 @@ class SignalDispatcher:
             strategy="QMIE-Scanner",
             event=EventType.ENTRY,
             symbol=result.symbol,
-            asset_class=AssetClass.CRYPTO,
+            asset_class=infer_asset_class(result.symbol),
             timeframe=result.timeframe,
             side=Side.BUY if result.side == "BUY" else Side.SELL,
             signal_price=result.price,
