@@ -100,7 +100,13 @@ class BinanceClient(ExchangeClient):
     BASE = "https://fapi.binance.com"
     _BAN_RE = re.compile(r"banned until (\d+)", re.IGNORECASE)
 
-    def __init__(self, *, timeout: float = 10.0, min_request_interval_sec: float = 0.15):
+    def __init__(
+        self,
+        *,
+        timeout: float = 10.0,
+        min_request_interval_sec: float = 0.15,
+        okx_fallback: bool = True,
+    ):
         self.timeout = timeout
         self._min_interval = max(0.0, float(min_request_interval_sec))
         self._session: aiohttp.ClientSession | None = None
@@ -108,9 +114,19 @@ class BinanceClient(ExchangeClient):
         self._last_request_at: float = 0.0
         # Wall-clock seconds (from Binance "banned until" ms) when REST is allowed again.
         self._ban_until_wall: float = 0.0
+        self._okx_fallback = bool(okx_fallback)
+        self._fallback: OkxClient | None = (
+            OkxClient(timeout=timeout) if self._okx_fallback else None
+        )
 
     def is_rate_limited(self) -> bool:
         return time.time() < self._ban_until_wall
+
+    def has_okx_fallback(self) -> bool:
+        return self._fallback is not None
+
+    def okx_fallback_client(self) -> OkxClient | None:
+        return self._fallback
 
     def _register_ban(self, text: str) -> None:
         m = self._BAN_RE.search(text or "")
@@ -120,19 +136,36 @@ class BinanceClient(ExchangeClient):
                 self._ban_until_wall = max(self._ban_until_wall, until_ms / 1000.0)
             except ValueError:
                 pass
+        elif self._ban_until_wall <= time.time():
+            # 418/429 without a parsed "banned until" still needs a short cooldown
+            # so the scanner fail-fasts instead of hammering fapi.
+            self._ban_until_wall = time.time() + 60.0
+
+    def _okx_should_take_over(self, exc: BaseException) -> bool:
+        if self._fallback is None:
+            return False
+        if self.is_rate_limited():
+            return True
+        msg = str(exc).lower()
+        return (
+            "http 418" in msg
+            or "http 429" in msg
+            or "cooling down" in msg
+        )
 
     async def _pace(self) -> None:
-        """Serialize Binance REST and respect min spacing + IP ban cooldown."""
+        """Serialize Binance REST and respect min spacing. Fail fast on IP ban."""
         async with self._pace_lock:
             now = time.time()
             if now < self._ban_until_wall:
                 wait = self._ban_until_wall - now
-                if wait > 0:
-                    logger.warning(
-                        "Binance REST cooling down %.0fs (IP ban / rate limit)",
-                        wait,
-                    )
-                    await asyncio.sleep(min(wait, 300.0))
+                logger.warning(
+                    "Binance REST cooling down %.0fs (IP ban / rate limit)",
+                    wait,
+                )
+                raise RuntimeError(
+                    f"Binance REST cooling down {wait:.0f}s (IP ban / rate limit)"
+                )
             if self._min_interval > 0 and self._last_request_at > 0:
                 gap = self._min_interval - (time.time() - self._last_request_at)
                 if gap > 0:
@@ -181,9 +214,25 @@ class BinanceClient(ExchangeClient):
     async def close(self) -> None:
         if self._session and not self._session.closed:
             await self._session.close()
+        if self._fallback is not None:
+            await self._fallback.close()
 
     async def fetch_klines(self, symbol: str, timeframe: str,
                            limit: int = 300) -> pd.DataFrame:
+        try:
+            return await self._fetch_binance_klines(symbol, timeframe, limit)
+        except Exception as e:
+            if self._okx_should_take_over(e):
+                logger.warning(
+                    "Binance klines %s/%s unavailable (%s); using OKX fallback",
+                    symbol, timeframe, e,
+                )
+                assert self._fallback is not None
+                return await self._fallback.fetch_klines(symbol, timeframe, limit)
+            raise
+
+    async def _fetch_binance_klines(self, symbol: str, timeframe: str,
+                                    limit: int = 300) -> pd.DataFrame:
         tf = _BINANCE_TF.get(timeframe.lower())
         if tf is None:
             raise ValueError(f"Binance: unsupported timeframe {timeframe}")
@@ -240,6 +289,24 @@ class BinanceClient(ExchangeClient):
 
     async def fetch_top_volume_symbols(self, *, top_n: int,
                                        min_quote_volume: float) -> list[str]:
+        try:
+            return await self._fetch_binance_top_volume(
+                top_n=top_n, min_quote_volume=min_quote_volume,
+            )
+        except Exception as e:
+            if self._okx_should_take_over(e):
+                logger.warning(
+                    "Binance ticker/24hr unavailable (%s); using OKX fallback",
+                    e,
+                )
+                assert self._fallback is not None
+                return await self._fallback.fetch_top_volume_symbols(
+                    top_n=top_n, min_quote_volume=min_quote_volume,
+                )
+            raise
+
+    async def _fetch_binance_top_volume(self, *, top_n: int,
+                                        min_quote_volume: float) -> list[str]:
         if top_n <= 0:
             return []
         url = f"{self.BASE}/fapi/v1/ticker/24hr"
@@ -262,6 +329,19 @@ class BinanceClient(ExchangeClient):
 
     async def fetch_premium_index(self, symbol: str) -> dict:
         """Fetch current mark price + funding rate via /fapi/v1/premiumIndex."""
+        try:
+            return await self._fetch_binance_premium_index(symbol)
+        except Exception as e:
+            if self._okx_should_take_over(e):
+                logger.warning(
+                    "Binance premiumIndex %s unavailable (%s); using OKX fallback",
+                    symbol, e,
+                )
+                assert self._fallback is not None
+                return await self._fallback.fetch_premium_index(symbol)
+            raise
+
+    async def _fetch_binance_premium_index(self, symbol: str) -> dict:
         url = f"{self.BASE}/fapi/v1/premiumIndex"
         params = {"symbol": symbol.upper().replace(".P", "")}
         data = await self._get_json(

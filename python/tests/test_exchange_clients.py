@@ -112,12 +112,11 @@ class TestBinance:
             await c.fetch_klines("BTCUSDT", "37s")
 
     async def test_418_registers_ban_until(self):
-        c = BinanceClient(min_request_interval_sec=0)
+        c = BinanceClient(min_request_interval_sec=0, okx_fallback=False)
         ban_msg = (
             '{"code":-1003,"msg":"Way too many requests; IP banned until '
             '1797974274560. Please use the websocket for live updates."}'
         )
-        fake = _FakeSession([_FakeResp(418, ban_msg)])
 
         class _TextResp(_FakeResp):
             async def text(self):
@@ -128,6 +127,104 @@ class TestBinance:
             with pytest.raises(RuntimeError, match="HTTP 418"):
                 await c.fetch_klines("BTCUSDT", "1h")
         assert c.is_rate_limited()
+
+    async def test_banned_fail_fast_does_not_sleep_or_hit_http(self):
+        import time
+
+        c = BinanceClient(min_request_interval_sec=0, okx_fallback=False)
+        c._ban_until_wall = time.time() + 600
+        fake = _FakeSession([])
+        with patch.object(c, "_s", AsyncMock(return_value=fake)):
+            t0 = time.time()
+            with pytest.raises(RuntimeError, match="cooling down"):
+                await c.fetch_klines("BTCUSDT", "1h")
+            assert time.time() - t0 < 1.0
+        assert fake.calls == []
+
+    async def test_banned_klines_use_okx_fallback(self):
+        import time
+
+        candle_payload = {
+            "code": "0",
+            "data": [
+                ["1704074400000", "107", "110", "106", "109", "9", "9", "981", "0"],
+                ["1704070800000", "104", "108", "103", "107", "12", "12", "1284", "1"],
+                ["1704067200000", "100", "105", "99", "104", "10", "10", "1040", "1"],
+            ],
+        }
+        c = BinanceClient(min_request_interval_sec=0)
+        c._ban_until_wall = time.time() + 600
+        binance_fake = _FakeSession([])
+        okx_fake = _FakeSession([_FakeResp(200, candle_payload)])
+        fallback = c.okx_fallback_client()
+        assert fallback is not None
+        with patch.object(c, "_s", AsyncMock(return_value=binance_fake)):
+            with patch.object(fallback, "_s", AsyncMock(return_value=okx_fake)):
+                df = await c.fetch_klines("BTCUSDT", "1h")
+        assert len(df) == 2
+        assert df.iloc[-1]["close"] == 107.0
+        assert binance_fake.calls == []
+        assert okx_fake.calls[0][1]["instId"] == "BTC-USDT-SWAP"
+
+    async def test_418_then_okx_fallback(self):
+        candle_payload = {
+            "code": "0",
+            "data": [
+                ["1704074400000", "107", "110", "106", "109", "9", "9", "981", "0"],
+                ["1704070800000", "104", "108", "103", "107", "12", "12", "1284", "1"],
+                ["1704067200000", "100", "105", "99", "104", "10", "10", "1040", "1"],
+            ],
+        }
+        ban_msg = (
+            '{"code":-1003,"msg":"Way too many requests; IP banned until '
+            '1797974274560. Please use the websocket for live updates."}'
+        )
+
+        class _TextResp(_FakeResp):
+            async def text(self):
+                return ban_msg
+
+        c = BinanceClient(min_request_interval_sec=0)
+        binance_fake = _FakeSession([_TextResp(418, ban_msg)])
+        okx_fake = _FakeSession([_FakeResp(200, candle_payload)])
+        fallback = c.okx_fallback_client()
+        assert fallback is not None
+        with patch.object(c, "_s", AsyncMock(return_value=binance_fake)):
+            with patch.object(fallback, "_s", AsyncMock(return_value=okx_fake)):
+                df = await c.fetch_klines("BTCUSDT", "1h")
+        assert c.is_rate_limited()
+        assert len(df) == 2
+        assert len(binance_fake.calls) == 1
+        assert okx_fake.calls[0][1]["instId"] == "BTC-USDT-SWAP"
+
+    async def test_400_does_not_fallback_to_okx(self):
+        c = BinanceClient(min_request_interval_sec=0)
+        fake = _FakeSession([_FakeResp(400, {"msg": "bad symbol"})])
+        fallback = c.okx_fallback_client()
+        assert fallback is not None
+        okx_fake = _FakeSession([])
+        with patch.object(c, "_s", AsyncMock(return_value=fake)):
+            with patch.object(fallback, "_s", AsyncMock(return_value=okx_fake)):
+                with pytest.raises(RuntimeError, match="HTTP 400"):
+                    await c.fetch_klines("BADSYM", "1h")
+        assert okx_fake.calls == []
+
+    async def test_banned_premium_index_uses_okx_fallback(self):
+        import time
+
+        c = BinanceClient(min_request_interval_sec=0)
+        c._ban_until_wall = time.time() + 600
+        payload = {
+            "code": "0",
+            "data": [{"instId": "ETH-USDT-SWAP", "fundingRate": "0.00012"}],
+        }
+        okx_fake = _FakeSession([_FakeResp(200, payload)])
+        fallback = c.okx_fallback_client()
+        assert fallback is not None
+        with patch.object(fallback, "_s", AsyncMock(return_value=okx_fake)):
+            data = await c.fetch_premium_index("ETHUSDT")
+        assert data["lastFundingRate"] == pytest.approx(0.00012)
+        assert data["symbol"] == "ETHUSDT"
 
     async def test_strips_perp_dot_p_suffix(self, kline_payload):
         c = BinanceClient()
@@ -194,6 +291,7 @@ class TestGetClient:
     def test_binance_factory(self):
         c = get_client("binance")
         assert isinstance(c, BinanceClient)
+        assert c.has_okx_fallback()
 
     def test_bybit_factory(self):
         c = get_client("bybit")

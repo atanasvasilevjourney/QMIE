@@ -1311,7 +1311,11 @@ class ScannerScheduler:
             t0 = time.time()
 
             async def one(sym: str) -> tuple[str, Optional[RadarRow], list[dict[str, Any]], Optional[str]]:
-                if isinstance(self.client, BinanceClient) and self.client.is_rate_limited():
+                if (
+                    isinstance(self.client, BinanceClient)
+                    and self.client.is_rate_limited()
+                    and not self.client.has_okx_fallback()
+                ):
                     return sym, None, [], "rate_limited"
                 async with self.radar_sem:
                     try:
