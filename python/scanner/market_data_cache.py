@@ -56,13 +56,10 @@ def _norm_symbol(symbol: str) -> str:
 
 def as_binance_client(client: ExchangeClient) -> BinanceClient | None:
     """Return the underlying :class:`BinanceClient`, including through wrappers."""
-    c: Any = client
-    seen: set[int] = set()
-    while c is not None and id(c) not in seen:
-        seen.add(id(c))
-        if isinstance(c, BinanceClient):
-            return c
-        c = getattr(c, "_inner", None)
+    if isinstance(client, BinanceClient):
+        return client
+    if isinstance(client, CachedMarketDataClient):
+        return as_binance_client(client._inner)
     return None
 
 
