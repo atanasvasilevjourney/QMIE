@@ -11,6 +11,7 @@ Uses a fake aiohttp.ClientSession to mock HTTP responses. Verifies:
 from __future__ import annotations
 
 import json
+import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pandas as pd
@@ -52,6 +53,15 @@ class _FakeSession:
 
     async def close(self):
         self.closed = True
+
+
+def _binance_ban_message(*, seconds_ahead: float = 3600.0) -> str:
+    """Binance 418 body with a ban-until timestamp guaranteed to be in the future."""
+    until_ms = int((time.time() + seconds_ahead) * 1000)
+    return (
+        '{"code":-1003,"msg":"Way too many requests; IP banned until '
+        f'{until_ms}. Please use the websocket for live updates."}}'
+    )
 
 
 # ════════════════════════════════════════════════════════════════════════
@@ -113,10 +123,7 @@ class TestBinance:
 
     async def test_418_registers_ban_until(self):
         c = BinanceClient(min_request_interval_sec=0, okx_fallback=False)
-        ban_msg = (
-            '{"code":-1003,"msg":"Way too many requests; IP banned until '
-            '1797974274560. Please use the websocket for live updates."}'
-        )
+        ban_msg = _binance_ban_message()
 
         class _TextResp(_FakeResp):
             async def text(self):
@@ -175,10 +182,7 @@ class TestBinance:
                 ["1704067200000", "100", "105", "99", "104", "10", "10", "1040", "1"],
             ],
         }
-        ban_msg = (
-            '{"code":-1003,"msg":"Way too many requests; IP banned until '
-            '1797974274560. Please use the websocket for live updates."}'
-        )
+        ban_msg = _binance_ban_message()
 
         class _TextResp(_FakeResp):
             async def text(self):

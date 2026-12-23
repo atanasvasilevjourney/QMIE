@@ -265,6 +265,9 @@ async def lifespan(app: FastAPI):
         timeout=s.scan_data_timeout_sec,
         binance_min_request_interval_sec=s.scan_binance_min_interval_sec,
     )
+    from scanner.market_data_cache import CachedMarketDataClient
+
+    client = CachedMarketDataClient(client)
     state.client = client
 
     # Universe

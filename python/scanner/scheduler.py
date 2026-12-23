@@ -28,7 +28,8 @@ from models import Side
 
 from .allocator import AllocConfig, AllocationPlan, allocate
 from .dispatcher import SignalDispatcher, trend_start_to_tvsignal
-from .exchange_clients import BinanceClient, ExchangeClient
+from .exchange_clients import ExchangeClient
+from .market_data_cache import as_binance_client
 from .radar import (
     RadarConfig,
     RadarSnapshot,
@@ -1311,10 +1312,11 @@ class ScannerScheduler:
             t0 = time.time()
 
             async def one(sym: str) -> tuple[str, Optional[RadarRow], list[dict[str, Any]], Optional[str]]:
+                binance = as_binance_client(self.client)
                 if (
-                    isinstance(self.client, BinanceClient)
-                    and self.client.is_rate_limited()
-                    and not self.client.has_okx_fallback()
+                    binance is not None
+                    and binance.is_rate_limited()
+                    and not binance.has_okx_fallback()
                 ):
                     return sym, None, [], "rate_limited"
                 async with self.radar_sem:

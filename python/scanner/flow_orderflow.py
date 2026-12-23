@@ -12,7 +12,8 @@ from typing import Any
 
 import pandas as pd
 
-from .exchange_clients import BinanceClient, ExchangeClient
+from .exchange_clients import ExchangeClient
+from .market_data_cache import as_binance_client
 from .flow_metrics import _load_bars, flow_row_for_symbol
 
 logger = logging.getLogger(__name__)
@@ -172,14 +173,15 @@ async def build_orderflow_payload(
 
     realized: list[dict[str, Any]] = []
     liq_source = "unavailable"
+    binance = as_binance_client(client)
     if (
-        isinstance(client, BinanceClient)
-        and not client.is_rate_limited()
+        binance is not None
+        and not binance.is_rate_limited()
         and last_mark
         and last_mark > 0
     ):
         try:
-            realized = await _binance_force_orders(client, sym)
+            realized = await _binance_force_orders(binance, sym)
             liq_source = "binance_force_orders"
         except Exception as exc:
             logger.warning("forceOrders %s: %s", sym, exc)

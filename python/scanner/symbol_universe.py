@@ -14,7 +14,8 @@ import logging
 import time
 from typing import Optional
 
-from .exchange_clients import BinanceClient, ExchangeClient
+from .exchange_clients import ExchangeClient
+from .market_data_cache import as_binance_client
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,7 @@ class SymbolUniverse:
 
     async def _tradfi_symbols(self) -> list[str]:
         cats = self.binance_tradfi_categories
-        if not cats or not isinstance(self.client, BinanceClient):
+        if not cats or as_binance_client(self.client) is None:
             return []
         stale = (time.time() - self._tradfi_last_refresh) > self.refresh_sec
         if stale or not self._tradfi_cached:

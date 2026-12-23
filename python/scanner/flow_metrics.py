@@ -12,7 +12,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from .exchange_clients import BinanceClient, BybitClient, ExchangeClient, OkxClient, _okx_inst
+from .exchange_clients import BybitClient, ExchangeClient, OkxClient, _okx_inst
+from .market_data_cache import as_binance_client
 from .flow_ideas import flow_ideas
 from .flow_profile import tpo_profile, volume_profile
 
@@ -124,15 +125,16 @@ async def _load_bars(
 ) -> tuple[pd.DataFrame, pd.Series, str]:
     """Closed bars plus a delta series. ``delta_source`` is taker or proxy."""
     sym = symbol.upper().replace(".P", "")
-    if isinstance(client, BinanceClient) and not client.is_rate_limited():
+    binance = as_binance_client(client)
+    if binance is not None and not binance.is_rate_limited():
         from . import exchange_clients as ec
 
         tf = ec._BINANCE_TF.get(timeframe.lower())
         if tf is None:
             return pd.DataFrame(), pd.Series(dtype=float), "taker"
-        url = f"{client.BASE}/fapi/v1/klines"
+        url = f"{binance.BASE}/fapi/v1/klines"
         params = {"symbol": sym, "interval": tf, "limit": min(limit, 1500)}
-        s = await client._s()
+        s = await binance._s()
         async with s.get(url, params=params) as resp:
             if resp.status >= 400:
                 return pd.DataFrame(), pd.Series(dtype=float), "taker"
@@ -209,6 +211,7 @@ async def flow_row_for_symbol(
     limit: int = 24,
 ) -> dict[str, Any]:
     sym = symbol.upper().replace(".P", "")
+    binance = as_binance_client(client)
     delta_src = "proxy"
     bar_delta: float | None = None
     cvd_slope: float | None = None
@@ -237,10 +240,10 @@ async def flow_row_for_symbol(
     oi_now: float | None = None
     oi_chg: float | None = None
     try:
-        if isinstance(client, BinanceClient) and not client.is_rate_limited():
-            oi_now, oi_chg = await _binance_oi(client, sym)
-        elif isinstance(client, BinanceClient) and client.has_okx_fallback():
-            fallback = client.okx_fallback_client()
+        if binance is not None and not binance.is_rate_limited():
+            oi_now, oi_chg = await _binance_oi(binance, sym)
+        elif binance is not None and binance.has_okx_fallback():
+            fallback = binance.okx_fallback_client()
             if fallback is not None:
                 oi_now, oi_chg = await _okx_oi(fallback, sym)
         elif isinstance(client, OkxClient):
