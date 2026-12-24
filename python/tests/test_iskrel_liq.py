@@ -69,10 +69,6 @@ def test_scan_liq_setup_on_synthetic_sweep():
         "close": 101.5,
         "volume": 1.0,
     }
-  # append forming bar so scan uses closed = last
-    extra = df.iloc[[-1]].copy()
-    extra.index = [df.index[-1] + pd.Timedelta("15min")]
-    df = pd.concat([df, extra])
     setup = scan_liq_setup(
         df,
         symbol="BTCUSDT",

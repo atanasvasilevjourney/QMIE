@@ -18,8 +18,11 @@ def scan_symbol(
     cfg: ChannelConfig,
     modes: tuple[str, ...],
     drop_forming: bool = True,
+    now: pd.Timestamp | None = None,
 ) -> Optional[ChannelSetup]:
-    work = closed_slice(df, drop_forming=drop_forming)
+    work = closed_slice(
+        df, drop_forming=drop_forming, timeframe=timeframe, now=now,
+    )
     if len(work) < cfg.min_bars:
         return None
     norm_modes: tuple[ChannelMode, ...] = tuple(

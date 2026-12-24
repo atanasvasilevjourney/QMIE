@@ -24,7 +24,7 @@ def scan_channel_liq_setup(
     require_compression: bool = True,
     max_width_atr: float = 2.5,
 ) -> Optional[LiqSetup]:
-    work = closed_slice(df, drop_forming=True)
+    work = closed_slice(df, drop_forming=True, timeframe=timeframe)
     cfg_use = cfg.model_copy(deep=True)
     if require_compression:
         cfg_use.breakout.require_compression = True

@@ -15,6 +15,8 @@ Stops/targets use ATR multiples and Donchian bands (`configs/channel_v1.yaml`).
 ## Timeframes
 
 Scheduler runs independently per bar close: **15m, 1h, 4h, 1d** (configurable).
+Live klines from the exchange client are already closed-only; the channel
+scan scores that last closed bar and does not drop it again.
 
 ## Env
 
