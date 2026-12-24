@@ -6,6 +6,26 @@ on:
   pull_request:
 
 jobs:
+  desk-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install and build desk
+        working-directory: web
+        run: |
+          npm ci
+          npm run lint
+          npm run test
+          npm run build
+
   test:
     runs-on: ubuntu-latest
     strategy:

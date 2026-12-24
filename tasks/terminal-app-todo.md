@@ -13,7 +13,7 @@ Master plan: `docs/qmie-terminal-app-development-plan.md`
 - [x] Graduation: NEW/TRIAL/GRADUATED from **outcomes**, not fire count
 - [x] `PATCH /rules/profile` (enabled rules, TFs, max_symbols)
 - [x] `docs/deployment.md` — Terminal env section
-- [ ] Per-rule backtest CLI (Phase 2 gate)
+- [x] Per-rule backtest CLI (`python -m rule_engine.backtest`)
 
 ### Desk UI
 - [x] Terminal tab + RulesPanel (catalogue, screener, feed)
@@ -26,8 +26,8 @@ Master plan: `docs/qmie-terminal-app-development-plan.md`
 
 ### Quality
 - [x] `tests/test_rule_engine.py`, `test_flow_orderflow.py`
-- [ ] E2E smoke script or documented manual checklist in plan
-- [ ] CI includes web build on terminal-touch PRs (verify workflow)
+- [x] E2E smoke script `scripts/terminal-smoke.sh` (see plan §9)
+- [x] CI desk job: `web` lint, test, build on every PR/push
 
 ## Phase 2 — Measured edge
 - [x] `flow_snapshots` on 4h close; Flow screener reads cache when present
