@@ -40,6 +40,21 @@ function isChannel(s: SignalRow) {
   return strat.includes('channel') || setup.startsWith('channel_')
 }
 
+function isBw(s: SignalRow) {
+  if (isExit(s)) return false
+  const strat = (s.strategy || '').toLowerCase().replace(/-/g, '')
+  const setup = (s.setup_type || '').toLowerCase()
+  return strat.includes('bwbreakout') || strat.includes('bwexhmr') || setup.startsWith('bw_')
+}
+
+function bwMode(s: SignalRow): string {
+  const setup = (s.setup_type || '').toLowerCase()
+  const reason = s.reason || ''
+  const buy = (s.side || '').toUpperCase() === 'BUY'
+  if (setup === 'bw_mr' || reason.includes('bw_mr')) return buy ? 'MR long' : 'MR short'
+  return buy ? 'Breakout long' : 'Breakout short'
+}
+
 function channelMode(s: SignalRow): string {
   const setup = (s.setup_type || '').toLowerCase()
   if (setup === 'channel_mr') return 'MR'
@@ -85,13 +100,13 @@ function chartTimeframe(s: SignalRow): string | undefined {
 }
 
 function isTemaBuy(s: SignalRow) {
-  if (isBreakout(s) || isExpansion(s) || isExit(s) || isChannel(s)) return false
+  if (isBreakout(s) || isExpansion(s) || isExit(s) || isChannel(s) || isBw(s)) return false
   const grade = s.grade || ''
   return (s.side || '').toUpperCase() === 'BUY' && (grade === 'A' || grade === 'A+')
 }
 
 function isTema(s: SignalRow) {
-  if (isBreakout(s) || isExpansion(s) || isExit(s) || isTemaBuy(s) || isChannel(s)) return false
+  if (isBreakout(s) || isExpansion(s) || isExit(s) || isTemaBuy(s) || isChannel(s) || isBw(s)) return false
   const strat = (s.strategy || '').toLowerCase()
   return strat.includes('scanner') || strat.includes('qmie') || Boolean(s.grade)
 }
@@ -107,17 +122,19 @@ export function SignalsPanel({
   onSelect: (s: SignalRow) => void
   onChart?: (symbol: string, timeframe?: string) => void
 }) {
-  const { temaBuy, tema, expansion, breakout, channel, exits, other } = useMemo(() => {
+  const { temaBuy, tema, expansion, breakout, channel, bw, exits, other } = useMemo(() => {
     const temaBuy: SignalRow[] = []
     const tema: SignalRow[] = []
     const expansion: SignalRow[] = []
     const breakout: SignalRow[] = []
     const channel: SignalRow[] = []
+    const bw: SignalRow[] = []
     const exits: SignalRow[] = []
     const other: SignalRow[] = []
     for (const s of signals) {
       if (isExit(s)) exits.push(s)
       else if (isExpansion(s)) expansion.push(s)
+      else if (isBw(s)) bw.push(s)
       else if (isChannel(s)) channel.push(s)
       else if (isBreakout(s)) breakout.push(s)
       else if (isTemaBuy(s)) temaBuy.push(s)
@@ -129,7 +146,8 @@ export function SignalsPanel({
       return tf(b) - tf(a)
     })
     channel.sort((a, b) => (a.timeframe || '').localeCompare(b.timeframe || ''))
-    return { temaBuy, tema, expansion, breakout, channel, exits, other }
+    bw.sort((a, b) => (a.timeframe || '').localeCompare(b.timeframe || ''))
+    return { temaBuy, tema, expansion, breakout, channel, bw, exits, other }
   }, [signals])
   const expansionSyms = useMemo(
     () => new Set(expansion.filter((s) => (s.side || '').toUpperCase() === 'BUY').map((s) => s.symbol)),
@@ -167,6 +185,17 @@ export function SignalsPanel({
         onSelect={onSelect}
         onChart={onChart}
         empty="No other TEMA alerts"
+        expansionSyms={expansionSyms}
+      />
+      <StrategyTable
+        title="Exhaustion book"
+        subtitle="15m/1h · Donchian breakout with the EMA, fade the first close inside an RSI exhaustion zone · stop at the zone edge · manual only"
+        rows={bw}
+        selectedId={selectedId}
+        onSelect={onSelect}
+        onChart={onChart}
+        empty="No exhaustion-zone setups yet"
+        accent="cyan"
         expansionSyms={expansionSyms}
       />
       <StrategyTable
@@ -287,6 +316,7 @@ function SignalCard({
   const expansion = isExpansion(s)
   const breakout = isBreakout(s) || expansion
   const channel = isChannel(s)
+  const bw = isBw(s)
   const exit = isExit(s)
   const pnl = s.pnl
   const pnlTone = pnl == null ? 'text-muted' : pnl > 0 ? 'text-lime' : 'text-magenta'
@@ -317,6 +347,8 @@ function SignalCard({
                 ? `Exit · PnL ${pnl ?? '—'}${s.realized_r != null ? ` · R ${s.realized_r}` : ''}`
                 : channel
                   ? `Channel ${channelMode(s)} · ${(s.timeframe || '').toUpperCase() || '—'}`
+                  : bw
+                    ? `Exhaustion ${bwMode(s)} · ${(s.timeframe || '').toUpperCase() || '—'}`
                   : breakout
                   ? breakoutLabel
                   : `${s.side || '—'} · ${s.grade || '—'}`}

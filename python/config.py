@@ -201,6 +201,18 @@ class Settings(BaseSettings):
     channel_modes: str = "breakout,mean_reversion"
     channel_kline_limit: int = 300
 
+    # ─── Exhaustion-zone book (Donchian breakout + RSI-episode fade) ─────
+    # Separate from TEMA W_* and from the Donchian channel lane.
+    # Mean-reversion fades are allowed through the 200 EMA. Manual entry only.
+    bw_exh_enabled: bool = True
+    bw_exh_notify: bool = True
+    bw_exh_timeframes: str = "15m,1h"
+    bw_exh_kline_limit: int = 300
+    bw_exh_min_score: int = 3
+    bw_exh_z_entry: float = 1.5
+    bw_exh_min_rr: float = 1.2
+    bw_exh_fallback_rr: float = 1.83
+
     # ─── Iskrel supply/demand (multi-TF; exhaustion lane default; not TEMA scanner) ─
     iskrel_sd_enabled: bool = True
     iskrel_sd_notify: bool = True
@@ -300,6 +312,10 @@ class Settings(BaseSettings):
     @property
     def channel_modes_list(self) -> list[str]:
         return [m.strip().lower() for m in self.channel_modes.split(",") if m.strip()]
+
+    @property
+    def bw_exh_timeframes_list(self) -> list[str]:
+        return [t.strip().lower() for t in self.bw_exh_timeframes.split(",") if t.strip()]
 
     @property
     def iskrel_sd_timeframes_list(self) -> list[str]:

@@ -45,6 +45,8 @@ def build_hub_payload(
     signal_preview: list[dict[str, Any]],
     radar_summary: Optional[dict[str, Any]],
     rules_enabled_count: int,
+    bw_enabled: bool = False,
+    bw_rows: Optional[list[dict[str, Any]]] = None,
 ) -> dict[str, Any]:
     """Single JSON blob for the Command tab. Never orders."""
     return {
@@ -106,6 +108,15 @@ def build_hub_payload(
                 count=stats.get("flow_snapshot_passes") or 0,
                 desk_tab="flow",
                 api_path="/flow/screener",
+            ),
+            _lane(
+                "bw_exh",
+                "Exhaustion book",
+                "Donchian breakout and RSI-episode fade",
+                enabled=bw_enabled,
+                count=len(bw_rows or []),
+                desk_tab="ops",
+                api_path="/bw/candidates",
             ),
             _lane(
                 "screens",
