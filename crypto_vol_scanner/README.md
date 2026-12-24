@@ -30,3 +30,20 @@ python -m crypto_vol_scanner.main           # scheduler loop
 ```bash
 pytest -v
 ```
+
+## Backtest
+
+Bar-by-bar simulator: signal on **closed** bar `t`, fill at **open** of `t+1`, intrabar stop / TP1 (fixed risk from config).
+
+```bash
+# Offline CSV (columns: timestamp, open, high, low, close, volume)
+PYTHONPATH=.. python -m crypto_vol_scanner.backtest_cli --csv /path/to/btc_1h.csv
+
+# Live historical via ccxt (exchange must allow your IP)
+PYTHONPATH=.. python -m crypto_vol_scanner.backtest_cli --symbol BTC/USDT:USDT --limit 500
+
+# QMIE Vision parquet (from repo root, after prefetch)
+PYTHONPATH=. python -m crypto_vol_scanner.backtest_cli --parquet python/data/cache/BTCUSDT_1h.parquet
+```
+
+This is a **research harness**, not the QMIE `python -m backtest.run` TEMA walk-forward. For portfolio-grade Vision runs, wire `backtest.data_loader` or extend `backtest_cli` with a `--vision` symbol flag.
