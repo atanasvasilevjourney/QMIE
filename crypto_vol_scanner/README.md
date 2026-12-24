@@ -39,11 +39,13 @@ Bar-by-bar simulator: signal on **closed** bar `t`, fill at **open** of `t+1`, i
 # Offline CSV (columns: timestamp, open, high, low, close, volume)
 PYTHONPATH=.. python -m crypto_vol_scanner.backtest_cli --csv /path/to/btc_1h.csv
 
-# Live historical via ccxt (exchange must allow your IP)
-PYTHONPATH=.. python -m crypto_vol_scanner.backtest_cli --symbol BTC/USDT:USDT --limit 500
+# Binance Vision (recommended; uses QMIE python venv + cache)
+cd ..  # repo root
+PYTHONPATH=python:. /workspace/.venv/bin/python -m crypto_vol_scanner.backtest_cli \
+  --vision --symbol BTC/USDT:USDT --timeframe 1h --start 2024-01-01 --end 2025-01-01 \
+  --out /tmp/cvs_backtest.json
 
-# QMIE Vision parquet (from repo root, after prefetch)
-PYTHONPATH=. python -m crypto_vol_scanner.backtest_cli --parquet python/data/cache/BTCUSDT_1h.parquet
+# Parquet / ccxt also supported (see --help)
 ```
 
 This is a **research harness**, not the QMIE `python -m backtest.run` TEMA walk-forward. For portfolio-grade Vision runs, wire `backtest.data_loader` or extend `backtest_cli` with a `--vision` symbol flag.
