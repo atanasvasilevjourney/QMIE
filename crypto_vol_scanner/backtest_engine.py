@@ -19,6 +19,10 @@ from crypto_vol_scanner.scanner_engine import (
 
 ExitReason = Literal["stop", "tp1", "tp2", "end_of_data"]
 
+LONG_VOL_BREAKOUT_SIGNALS = frozenset(
+    {SignalType.LONG_VOL_LONG, SignalType.LONG_VOL_SHORT},
+)
+
 
 @dataclass
 class BacktestTrade:
@@ -56,6 +60,7 @@ def simulate_symbol(
     daily_ohlcv: pd.DataFrame | None = None,
     cfg: ScannerSettings | None = None,
     one_position: bool = True,
+    signal_types: frozenset[SignalType] | None = None,
 ) -> list[BacktestTrade]:
     cfg = cfg or default_settings
     frame = compute_indicator_frame(ohlcv, daily_ohlcv, cfg)
@@ -81,6 +86,8 @@ def simulate_symbol(
         if not in_pos:
             regime = classify_regime(row, cfg)
             hits = evaluate_bar_signals(row, regime, cfg)
+            if signal_types is not None:
+                hits = [h for h in hits if h in signal_types]
             if not hits:
                 continue
             st = hits[0]
